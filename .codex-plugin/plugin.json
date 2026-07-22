@@ -1,0 +1,25 @@
+{
+  "name": "ai-hotspot-content-suite",
+  "version": "0.1.0",
+  "description": "AI-first Chinese hotspot research, multi-platform writing, image planning, publishing handoff, and comment operations.",
+  "author": {
+    "name": "NeoZeng"
+  },
+  "license": "MIT",
+  "keywords": ["ai-news", "wechat", "toutiao", "xiaohongshu", "content-publishing"],
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "AI Hotspot Content Suite",
+    "shortDescription": "AI 优先的中文热点三平台创作与发布工作流",
+    "longDescription": "研究实时热点，优先选择经核验的 AI 选题，并生成微信公众号、今日头条和小红书差异化图文内容包；发布能力通过使用者单独配置的平台工具完成。",
+    "developerName": "NeoZeng",
+    "category": "Productivity",
+    "capabilities": ["Research", "Write", "Publish"],
+    "defaultPrompt": [
+      "查找最新 AI 热点，生成三平台内容包，先不要发布。",
+      "校验已有内容包的头条篇幅、正文图片和移动端结构。",
+      "检查三平台发布准备情况，不执行发布。"
+    ],
+    "brandColor": "#E4572E"
+  }
+}
