@@ -24,6 +24,8 @@ AI 优先的中文热点研究、微信公众号/今日头条/小红书差异化
 
 ## 安装
 
+仓库地址：[huiku8177-rgb/ai-hotspot-content-suite](https://github.com/huiku8177-rgb/ai-hotspot-content-suite)
+
 ### 方式一：作为 Codex Plugin
 
 获得仓库访问权限后，从 GitHub 仓库页面下载最新 Release，解压并让 Agent 检查 `.codex-plugin/plugin.json` 后安装整个目录。不同 Codex 版本的 Plugin 安装入口可能不同，以当前产品界面为准。
