@@ -1,0 +1,7 @@
+interface:
+  display_name: "全网热点多平台创作"
+  short_description: "AI 优先研究全网热点，生成并发布三平台原生图文内容包"
+  brand_color: "#E4572E"
+  default_prompt: "Use $publish-hotspot-content to prioritize a verified AI hotspot and create a validated WeChat, Toutiao, and Xiaohongshu image-and-article package without publishing."
+policy:
+  allow_implicit_invocation: true

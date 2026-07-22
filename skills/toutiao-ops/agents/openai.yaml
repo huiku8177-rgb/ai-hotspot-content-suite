@@ -1,0 +1,7 @@
+interface:
+  display_name: "今日头条运营"
+  short_description: "执行今日头条原生长图文适配、持久登录发布、移动端校验和评论运营"
+  brand_color: "#F04142"
+  default_prompt: "Use $toutiao-ops to validate and publish my prepared Toutiao article with all inline images, then verify its mobile layout."
+policy:
+  allow_implicit_invocation: true

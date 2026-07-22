@@ -1,0 +1,8 @@
+interface:
+  display_name: "小红书运营"
+  short_description: "执行小红书内容适配、持久登录发布、评论回复、账号分析与运营复盘"
+  brand_color: "#FF2442"
+  default_prompt: "Use $xiaohongshu-ops to check my latest Xiaohongshu comments without replying yet."
+policy:
+  allow_implicit_invocation: true
+
