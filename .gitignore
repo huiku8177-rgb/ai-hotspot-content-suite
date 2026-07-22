@@ -1,0 +1,13 @@
+.env
+.env.*
+*.log
+*.cookie*
+*cookies*.json
+*session*
+*token*
+*secret*
+user-data/
+browser-data/
+outputs/
+__pycache__/
+*.pyc

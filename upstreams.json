@@ -1,0 +1,33 @@
+{
+  "schemaVersion": 1,
+  "recordedAt": "2026-07-22",
+  "skills": {
+    "aihot": {
+      "type": "vendored-modified",
+      "repository": "https://github.com/KKKKhazix/khazix-skills.git",
+      "path": "aihot",
+      "branch": "main",
+      "license": "MIT",
+      "upstreamCommit": "2b4a645cfdc894156ae347d897723562f719ce95",
+      "localChanges": "Used as the 70% AI-first discovery channel and independently fact-checked before publication."
+    },
+    "khazix-writer": {
+      "type": "vendored-modified",
+      "repository": "https://github.com/KKKKhazix/khazix-skills.git",
+      "path": "khazix-writer",
+      "branch": "main",
+      "license": "MIT",
+      "upstreamCommit": "2b4a645cfdc894156ae347d897723562f719ce95",
+      "localChanges": "Integrated as the WeChat long-form writing stage in a three-platform workflow."
+    },
+    "publish-hotspot-content": {
+      "type": "original"
+    },
+    "toutiao-ops": {
+      "type": "original"
+    },
+    "xiaohongshu-ops": {
+      "type": "original"
+    }
+  }
+}
