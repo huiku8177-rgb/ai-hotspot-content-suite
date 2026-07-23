@@ -9,18 +9,27 @@ from evidence_contract import load_evidence, validate_evidence
 
 
 def _identifier_key(record: object) -> tuple[str, int]:
-    identifier = record.get("id", "") if isinstance(record, dict) else ""
+    identifier = record if isinstance(record, str) else record.get("id", "") if isinstance(record, dict) else ""
     if not isinstance(identifier, str):
         return "", 0
     return identifier[:1], int(identifier[1:]) if identifier[1:].isdigit() else 0
 
 
 def _markdown(value: object) -> str:
-    return str(value).replace("\\", "\\\\").replace("|", "\\|").replace("\n", "<br>")
+    normalized = str(value).replace("\r\n", "\n").replace("\r", "\n")
+    return normalized.replace("\\", "\\\\").replace("|", "\\|").replace("\n", "<br>")
 
 
 def _source_ids(value: object) -> str:
-    return ", ".join(_markdown(item) for item in value) if isinstance(value, list) else ""
+    return ", ".join(str(item) for item in sorted(value, key=_identifier_key)) if isinstance(value, list) else ""
+
+
+def _timeline_key(event: object) -> tuple[str, str, tuple[tuple[str, int], ...]]:
+    if not isinstance(event, dict):
+        return "", "", ()
+    fact_ids = event.get("factIds", [])
+    identifiers = tuple(_identifier_key(item) for item in sorted(fact_ids, key=_identifier_key)) if isinstance(fact_ids, list) else ()
+    return str(event.get("occurredAt", "")), str(event.get("event", "")), identifiers
 
 
 def _table(headers: tuple[str, ...], rows: list[tuple[object, ...]]) -> list[str]:
@@ -42,7 +51,7 @@ def render_research(evidence: dict[str, object]) -> str:
     quotes = sorted(evidence["quotes"], key=_identifier_key)  # type: ignore[arg-type]
     inferences = sorted(evidence["inferences"], key=_identifier_key)  # type: ignore[arg-type]
     uncertainties = sorted(evidence["uncertainties"], key=_identifier_key)  # type: ignore[arg-type]
-    timeline = sorted(evidence["timeline"], key=lambda event: str(event.get("occurredAt", "")))  # type: ignore[arg-type]
+    timeline = sorted(evidence["timeline"], key=_timeline_key)  # type: ignore[arg-type]
 
     lines = [
         "# 研究底稿", "", "## 选题元数据", "",
