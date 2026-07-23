@@ -1,0 +1,75 @@
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+SCRIPT = (
+    REPOSITORY
+    / "skills"
+    / "publish-hotspot-content"
+    / "scripts"
+    / "prepare_publish_body.py"
+)
+sys.path.insert(0, str(SCRIPT.parent))
+
+from prepare_publish_body import clean_publish_body
+
+
+class PreparePublishBodyTests(unittest.TestCase):
+    def test_removes_internal_metadata_and_preserves_public_markdown(self) -> None:
+        markdown = """<!-- title-candidates: 人工智能改变世界 -->
+# 人工智能
+
+## 事实
+
+根据公司公告，这项服务今天上线。[查看公告](https://example.com/notice)
+
+#人工智能#
+
+![配图](images/ai.png)
+
+<!-- evidence: F001,Q001 -->
+
+<!-- internal-sources:start -->
+## 原始信源清单
+
+- S001 https://internal.example/source
+<!-- internal-sources:end -->
+"""
+
+        cleaned = clean_publish_body(markdown)
+
+        self.assertNotIn("<!--", cleaned)
+        self.assertNotRegex(cleaned, r"\b[FSQIU]\d{3}\b")
+        self.assertNotIn("原始信源清单", cleaned)
+        self.assertIn("根据公司公告", cleaned)
+        self.assertIn("#人工智能#", cleaned)
+        self.assertIn("## 事实", cleaned)
+        self.assertIn("[查看公告](https://example.com/notice)", cleaned)
+        self.assertIn("![配图](images/ai.png)", cleaned)
+
+    def test_rejects_internal_id_that_remains_after_cleaning(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"S001"):
+            clean_publish_body("# 标题\n\n正文误含 S001。")
+
+    def test_cli_refuses_to_overwrite_source_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "toutiao.md"
+            source.write_text("# 标题\n", encoding="utf-8")
+
+            result = subprocess.run(
+                [sys.executable, str(SCRIPT), str(source), str(source)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+            )
+
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("must differ", result.stderr)
+
+
+if __name__ == "__main__":
+    unittest.main()
