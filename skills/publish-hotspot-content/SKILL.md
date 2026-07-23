@@ -27,7 +27,8 @@ description: Use when the user asks for 全网热点、AI 热点、热点文章�
 ### 1. 建立 AI 优先候选池
 
 - **REQUIRED SUB-SKILL:** 使用 `$aihot` 的精选滚动时间窗获取 AI 候选；默认最近 24 小时，不走日报，不走全量。
-- 同时联网搜集综合热榜、新闻搜索和可信媒体候选。按 [选题规则](references/topic-selection.md) 保持 AI HOT 70%、综合渠道 30%。
+- **AI HOT 为默认主素材池**：标题、摘要、分类、发布时间和原始链接先从 `$aihot` 提取；综合热榜用于验证公众热度，原始页面与可信媒体用于补全和交叉核验。
+- 同时联网搜集综合热榜、新闻搜索和可信媒体候选。按 [选题规则](references/topic-selection.md) 保持 AI HOT 80%、综合渠道 20%。
 - 将同一事件按主体、时间和关键动作去重；检查近期内容包，避免重复选题。
 - AI HOT 是发现与优先级信号，不是事实终点，也不计作独立交叉信源。
 
@@ -47,7 +48,7 @@ description: Use when the user asks for 全网热点、AI 热点、热点文章�
 ### 4. 原生改写三平台稿
 
 - 微信：**REQUIRED SUB-SKILL:** 使用 `$khazix-writer`，再应用 [微信写作](references/wechat-writing.md)。
-- 今日头条：应用 [头条写作](references/toutiao-writing.md)，重新设计标题、开头、论证顺序和移动端节奏。
+- 今日头条：先抽样站内近期高传播同题材文章，再应用 [头条写作](references/toutiao-writing.md)，重新设计标题、开头、论证顺序和移动端节奏；只复用有效结构，不复制原句和独特表达。
 - 小红书：应用 [小红书写作](references/xiaohongshu-writing.md)，聚焦一个核心观点，以图片卡承担结构。
 - 三稿必须保持事实、数字和时间线一致，但标题、段落和论证顺序显著不同。
 
@@ -66,7 +67,7 @@ description: Use when the user asks for 全网热点、AI 热点、热点文章�
 
 ## 发布流程
 
-用户已明确说“发布、发出去、提交”时，按 [平台交接](references/platform-handoff.md) 执行；不要再索要重复确认。读取现有内容包，不在发布阶段擅自改稿。微信使用可用发布能力，今日头条交给 `$toutiao-ops`，小红书交给 `$xiaohongshu-ops`。逐平台记录内容 ID 与状态；状态不明先查询，禁止盲目重发。
+用户已明确说“发布、发出去、提交”时，按 [平台交接](references/platform-handoff.md) 执行；不要再索要重复确认。读取现有内容包，不在发布阶段擅自改稿。微信使用可用发布能力，今日头条交给 `$toutiao-ops`，小红书交给 `$xiaohongshu-ops`。今日头条作品声明默认使用“个人观点，仅供参考”，不要仅因 Agent 参与调研、写作或润色而自动选择“引用AI”；平台实时规则明确要求时按规则处理。逐平台记录内容 ID 与状态；状态不明先查询，禁止盲目重发。
 
 ## 安全边界
 
