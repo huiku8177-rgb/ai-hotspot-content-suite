@@ -78,6 +78,13 @@ class PreparePublishBodyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"evidence ledger JSON"):
             clean_publish_body(markdown)
 
+    def test_preserves_three_blank_lines_and_collapses_four_or_more(self) -> None:
+        cleaned = clean_publish_body("甲\n\n\n\n乙\n\n\n\n\n丙")
+
+        self.assertIn("甲\n\n\n\n乙", cleaned)
+        self.assertIn("乙\n\n\n丙", cleaned)
+        self.assertNotIn("乙\n\n\n\n丙", cleaned)
+
     def test_cli_refuses_to_overwrite_source_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "toutiao.md"

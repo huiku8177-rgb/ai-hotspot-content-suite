@@ -42,7 +42,7 @@ def clean_publish_body(markdown: str) -> str:
     validate_internal_source_markers(markdown)
     cleaned = INTERNAL_SOURCE_SECTION.sub("", markdown)
     cleaned = HTML_COMMENT.sub("", cleaned)
-    cleaned = re.sub(r"\n{4,}", "\n\n\n", cleaned)
+    cleaned = re.sub(r"\n{5,}", "\n\n\n", cleaned)
 
     leaked_section = INTERNAL_SECTION_HEADING.search(cleaned)
     if leaked_section:
