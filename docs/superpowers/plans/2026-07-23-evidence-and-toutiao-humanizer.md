@@ -626,10 +626,10 @@ If the plan was committed before implementation, this step becomes a clean-statu
 - [ ] **Step 6: Push the feature branch**
 
 ```powershell
-git push origin agent/toutiao-native-topic-validation
+git push origin agent/evidence-humanizer-v020
 ```
 
-Expected: remote branch advances to the local HEAD.
+Expected: the current feature branch `agent/evidence-humanizer-v020` advances to the local HEAD.
 
 - [ ] **Step 7: Fast-forward `main` and push**
 
@@ -638,7 +638,7 @@ Only after `git status --short` is empty:
 ```powershell
 git switch main
 git pull --ff-only origin main
-git merge --ff-only agent/toutiao-native-topic-validation
+git merge --ff-only agent/evidence-humanizer-v020
 git push origin main
 ```
 
