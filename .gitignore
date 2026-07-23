@@ -11,3 +11,4 @@ browser-data/
 outputs/
 __pycache__/
 *.pyc
+.worktrees/
