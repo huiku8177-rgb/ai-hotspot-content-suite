@@ -64,6 +64,32 @@ class EvidenceContractTests(unittest.TestCase):
         document["facts"][0]["primarySourceId"] = "S999"  # type: ignore[index]
         self.assert_error(document, "F001 primarySourceId")
 
+    def test_rejects_primary_source_with_non_primary_kind(self) -> None:
+        document = valid_evidence()
+        document["sources"][0]["kind"] = "media"  # type: ignore[index]
+        self.assert_error(document, "F001 primarySourceId")
+
+    def test_rejects_wrong_required_field_types(self) -> None:
+        document = valid_evidence()
+        document["topic"]["title"] = 1  # type: ignore[index]
+        document["collection"]["aihotCandidates"] = "8"  # type: ignore[index]
+        document["platformBriefs"]["wechat"]["direction"] = []  # type: ignore[index]
+        document["sources"][0]["kind"] = "other"  # type: ignore[index]
+        document["facts"][0]["importance"] = "other"  # type: ignore[index]
+        document["timeline"][0]["event"] = 1  # type: ignore[index]
+        document["quotes"] = [{"id": "Q001", "text": 1, "sourceId": "S001"}]
+        document["inferences"] = [{"id": "I001", "claim": 1, "factIds": "F001"}]
+        document["uncertainties"] = [{"id": "U001", "description": 1, "risk": "other", "status": "other"}]
+        for expected in ("topic title", "collection aihotCandidates", "platformBriefs wechat direction",
+                         "S001 kind", "F001 importance", "timeline[0] event", "Q001 text",
+                         "I001 claim", "U001 description", "U001 risk", "U001 status"):
+            self.assert_error(document, expected)
+
+    def test_rejects_boolean_schema_version(self) -> None:
+        document = valid_evidence()
+        document["schemaVersion"] = True
+        self.assert_error(document, "schemaVersion")
+
     def test_rejects_fewer_than_two_corroborating_sources(self) -> None:
         document = valid_evidence()
         document["facts"][0]["corroboratingSourceIds"] = ["S002"]  # type: ignore[index]

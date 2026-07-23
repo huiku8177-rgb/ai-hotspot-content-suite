@@ -1,4 +1,12 @@
 {
+  "_templateInstructions": {
+    "sources": "Replace every placeholder source with a real, independently retrievable source; example.invalid is intentionally rejected.",
+    "facts": "Replace each placeholder fact and connect it to one primary source plus two independent corroborating sources.",
+    "quotes": "Replace or remove quote examples; each retained quote must cite its sourceId.",
+    "inferences": "Replace or remove inference examples; every retained inference must cite supporting factIds.",
+    "uncertainties": "Replace or remove uncertainty examples and resolve any high-risk uncertainty before publishing.",
+    "action": "Remove or replace all template placeholders before validating production evidence."
+  },
   "schemaVersion": 1,
   "topic": {"title": "待替换选题", "angle": "待替换角度", "baseScore": 0, "aiPriorityScore": 0, "selectionReason": "待补充选择原因"},
   "collection": {"startedAt": "2026-07-23T07:00:00+08:00", "cutoffAt": "2026-07-23T09:00:00+08:00", "aihotCandidates": 0, "generalCandidates": 0, "deduplication": "待说明去重规则"},
