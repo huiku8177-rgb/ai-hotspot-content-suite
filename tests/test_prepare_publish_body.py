@@ -55,6 +55,29 @@ class PreparePublishBodyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"S001"):
             clean_publish_body("# 标题\n\n正文误含 S001。")
 
+    def test_rejects_unmarked_internal_section_headings(self) -> None:
+        for heading in ("原始信源清单", "证据账本", "研究底稿"):
+            with self.subTest(heading=heading):
+                with self.assertRaisesRegex(ValueError, heading):
+                    clean_publish_body(f"# 标题\n\n## {heading}\n\n公开正文")
+
+    def test_rejects_unbalanced_or_reversed_internal_source_markers(self) -> None:
+        malformed_bodies = (
+            "<!-- internal-sources:start -->\n\n公开正文",
+            "公开正文\n\n<!-- internal-sources:end -->",
+            "<!-- internal-sources:end -->\n\n公开正文\n\n<!-- internal-sources:start -->",
+        )
+        for markdown in malformed_bodies:
+            with self.subTest(markdown=markdown):
+                with self.assertRaisesRegex(ValueError, r"internal-sources"):
+                    clean_publish_body(markdown)
+
+    def test_rejects_pasted_evidence_ledger_json(self) -> None:
+        markdown = '# 标题\n\n{"schemaVersion": 1, "sources": []}'
+
+        with self.assertRaisesRegex(ValueError, r"evidence ledger JSON"):
+            clean_publish_body(markdown)
+
     def test_cli_refuses_to_overwrite_source_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "toutiao.md"

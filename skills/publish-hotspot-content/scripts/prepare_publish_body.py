@@ -13,16 +13,44 @@ INTERNAL_SOURCE_SECTION = re.compile(
     r"<!--\s*internal-sources:start\s*-->.*?<!--\s*internal-sources:end\s*-->",
     re.DOTALL,
 )
+INTERNAL_SOURCE_MARKER = re.compile(r"<!--\s*internal-sources:(start|end)\s*-->")
 HTML_COMMENT = re.compile(r"<!--[\s\S]*?-->")
 INTERNAL_ID = re.compile(r"\b[FSQIU]\d{3}\b")
+INTERNAL_SECTION_HEADING = re.compile(
+    r"^#{1,6}\s+(原始信源清单|证据账本|研究底稿)\s*$", re.MULTILINE
+)
+EVIDENCE_LEDGER_JSON = (
+    re.compile(r'"schemaVersion"\s*:'),
+    re.compile(r'"sources"\s*:'),
+)
+
+
+def validate_internal_source_markers(markdown: str) -> None:
+    """Reject source-section delimiters unless they form ordered pairs."""
+    expecting_start = True
+    for marker in INTERNAL_SOURCE_MARKER.finditer(markdown):
+        kind = marker.group(1)
+        if (kind == "start") != expecting_start:
+            raise ValueError("malformed internal-sources markers")
+        expecting_start = not expecting_start
+    if not expecting_start:
+        raise ValueError("unbalanced internal-sources markers")
 
 
 def clean_publish_body(markdown: str) -> str:
     """Remove package-only metadata while retaining visible public Markdown."""
+    validate_internal_source_markers(markdown)
     cleaned = INTERNAL_SOURCE_SECTION.sub("", markdown)
     cleaned = HTML_COMMENT.sub("", cleaned)
     cleaned = re.sub(r"\n{4,}", "\n\n\n", cleaned)
 
+    leaked_section = INTERNAL_SECTION_HEADING.search(cleaned)
+    if leaked_section:
+        raise ValueError(
+            f"publishing body contains leaked internal section: {leaked_section.group(1)}"
+        )
+    if all(pattern.search(cleaned) for pattern in EVIDENCE_LEDGER_JSON):
+        raise ValueError("publishing body contains leaked evidence ledger JSON")
     leaked_identifier = INTERNAL_ID.search(cleaned)
     if leaked_identifier:
         raise ValueError(
