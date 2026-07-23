@@ -22,36 +22,89 @@ REQUIRED_FILES = (
 )
 PLACEHOLDERS = ("最终标题", "待填写", "<topic", "<title", "TODO", "{{")
 EVIDENCE_COMMENT = re.compile(r"<!--\s*evidence\s*:\s*(.*?)\s*-->", re.DOTALL)
+FENCE_LINE = re.compile(
+    r"^(?:(?:[ \t]{0,3}>[ \t]?)|"
+    r"(?:[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+))*"
+    r"[ \t]{0,3}(?P<fence>`{3,}|~{3,})(?P<rest>[^\r\n]*)(?:\r?\n)?$"
+)
 
 
-def mask_fenced_code_blocks(markdown: str) -> str:
-    """Blank fenced blocks while preserving offsets and line endings."""
+def _blank_preserving_lines(text: str) -> str:
+    return re.sub(r"[^\r\n]", " ", text)
+
+
+def _process_html_comments(
+    line: str, comment_open: bool, *, mask_comments: bool
+) -> tuple[str, bool]:
+    """Track HTML comments, optionally blanking them without changing offsets."""
+    pieces: list[str] = []
+    cursor = 0
+    while cursor < len(line):
+        if comment_open:
+            closing = line.find("-->", cursor)
+            end = len(line) if closing == -1 else closing + 3
+            comment = line[cursor:end]
+            pieces.append(
+                _blank_preserving_lines(comment) if mask_comments else comment
+            )
+            cursor = end
+            if closing == -1:
+                break
+            comment_open = False
+        else:
+            opening = line.find("<!--", cursor)
+            if opening == -1:
+                pieces.append(line[cursor:])
+                break
+            pieces.append(line[cursor:opening])
+            cursor = opening
+            comment_open = True
+    return "".join(pieces), comment_open
+
+
+def _mask_markdown_regions(markdown: str, *, mask_comments: bool) -> str:
+    """Blank fenced blocks and optionally comments while preserving offsets."""
     masked_lines: list[str] = []
     fence_character: str | None = None
     fence_length = 0
+    comment_open = False
     for line in markdown.splitlines(keepends=True):
-        mask_line = fence_character is not None
-        if fence_character is None:
-            opening = re.match(r"^[ \t]{0,3}(`{3,}|~{3,})", line)
-            if opening:
-                marker = opening.group(1)
-                fence_character = marker[0]
-                fence_length = len(marker)
-                mask_line = True
-        else:
-            closing = re.match(
-                rf"^[ \t]{{0,3}}{re.escape(fence_character)}{{{fence_length},}}[ \t]*(?:\r?\n)?$",
-                line,
-            )
-            if closing:
+        fence = FENCE_LINE.match(line)
+        if fence_character is not None:
+            masked_lines.append(_blank_preserving_lines(line))
+            marker = fence.group("fence") if fence else ""
+            rest = fence.group("rest") if fence else ""
+            if (
+                marker.startswith(fence_character)
+                and len(marker) >= fence_length
+                and not rest.strip()
+            ):
                 fence_character = None
                 fence_length = 0
+            continue
 
-        if mask_line:
-            masked_lines.append(re.sub(r"[^\r\n]", " ", line))
-        else:
-            masked_lines.append(line)
+        if not comment_open and fence:
+            marker = fence.group("fence")
+            fence_character = marker[0]
+            fence_length = len(marker)
+            masked_lines.append(_blank_preserving_lines(line))
+            continue
+
+        processed, comment_open = _process_html_comments(
+            line, comment_open, mask_comments=mask_comments
+        )
+        masked_lines.append(processed)
     return "".join(masked_lines)
+
+
+def mask_fenced_code_blocks(markdown: str) -> str:
+    """Blank CommonMark fenced blocks while retaining evidence comments."""
+    return _mask_markdown_regions(markdown, mask_comments=False)
+
+
+def structural_view(markdown: str) -> str:
+    """Return one offset-preserving view for structural Markdown scans."""
+    return _mask_markdown_regions(markdown, mask_comments=True)
 
 
 def visible_length(markdown: str) -> int:
@@ -66,8 +119,11 @@ def visible_length(markdown: str) -> int:
 def validate_toutiao_traces(toutiao: str, evidence: dict[str, object]) -> list[str]:
     """Ensure each Toutiao H2 section carries one traceable evidence comment."""
     errors: list[str] = []
-    masked_toutiao = mask_fenced_code_blocks(toutiao)
-    headings = list(re.finditer(r"^##\s+\S.*$", masked_toutiao, flags=re.MULTILINE))
+    trace_view = mask_fenced_code_blocks(toutiao)
+    cleaned_structure = structural_view(toutiao)
+    headings = list(
+        re.finditer(r"^##\s+\S.*$", cleaned_structure, flags=re.MULTILINE)
+    )
     traces_by_section: list[list[re.Match[str]]] = [[] for _ in headings]
     known_ids = {
         record["id"]
@@ -76,7 +132,7 @@ def validate_toutiao_traces(toutiao: str, evidence: dict[str, object]) -> list[s
         if isinstance(record, dict) and isinstance(record.get("id"), str)
     }
 
-    for trace in EVIDENCE_COMMENT.finditer(masked_toutiao):
+    for trace in EVIDENCE_COMMENT.finditer(trace_view):
         section_index = next(
             (
                 index
@@ -85,7 +141,7 @@ def validate_toutiao_traces(toutiao: str, evidence: dict[str, object]) -> list[s
                 < (
                     headings[index + 1].start()
                     if index + 1 < len(headings)
-                    else len(masked_toutiao)
+                    else len(trace_view)
                 )
             ),
             None,
@@ -153,8 +209,8 @@ def validate(package: Path) -> tuple[list[str], list[str]]:
             errors.extend(validate_toutiao_traces(contents["toutiao.md"], evidence))
 
     toutiao = contents["toutiao.md"]
-    masked_toutiao = mask_fenced_code_blocks(toutiao)
-    title = re.search(r"^#\s+(.+)$", toutiao, flags=re.MULTILINE)
+    cleaned_structure = structural_view(toutiao)
+    title = re.search(r"^#\s+(.+)$", cleaned_structure, flags=re.MULTILINE)
     if not title or not title.group(1).strip():
         errors.append("toutiao.md 缺少一级标题")
 
@@ -165,12 +221,12 @@ def validate(package: Path) -> tuple[list[str], list[str]]:
         warnings.append(f"头条正文可见字符数为 {body_length}，常规目标为 2500—4000")
 
     heading_count = len(
-        re.findall(r"^##\s+\S", masked_toutiao, flags=re.MULTILINE)
+        re.findall(r"^##\s+\S", cleaned_structure, flags=re.MULTILINE)
     )
     if not 4 <= heading_count <= 6:
         errors.append(f"头条正文二级标题为 {heading_count} 个，要求 4—6 个")
 
-    image_refs = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", masked_toutiao)
+    image_refs = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", cleaned_structure)
     if not 3 <= len(image_refs) <= 5:
         errors.append(f"头条正文图片引用为 {len(image_refs)} 张，要求 3—5 张，封面不计入")
     for ref in image_refs:

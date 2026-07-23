@@ -59,6 +59,18 @@ class PreparePublishBodyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"F001"):
             clean_publish_body("# 标题\n\n事实F001显示。")
 
+    def test_rejects_unclosed_html_comment(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"HTML comment"):
+            clean_publish_body("# 标题\n\n<!-- title-candidates: 内部候选")
+
+    def test_rejects_orphan_html_comment_closing_marker(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"HTML comment"):
+            clean_publish_body("# 标题\n\n公开正文 -->")
+
+    def test_rejects_reversed_html_comment_markers(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"HTML comment"):
+            clean_publish_body("# 标题\n\n-->公开正文<!--")
+
     def test_rejects_unmarked_internal_section_headings(self) -> None:
         for heading in ("原始信源清单", "证据账本", "研究底稿"):
             with self.subTest(heading=heading):

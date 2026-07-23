@@ -279,6 +279,58 @@ class PackageValidationTests(unittest.TestCase):
             self.assertIn("4—6", result.stdout)
             self.assertIn("3—5", result.stdout)
 
+    def test_rejects_package_with_only_a_fenced_h1(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package)
+            toutiao_path = package / "toutiao.md"
+            toutiao = toutiao_path.read_text(encoding="utf-8")
+            toutiao = toutiao.replace(
+                "# 头条标题",
+                "```markdown\n# 围栏内伪标题\n```",
+                1,
+            )
+            toutiao_path.write_text(toutiao, encoding="utf-8")
+
+            result = self.run_validator(package)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("缺少一级标题", result.stdout)
+
+    def test_html_comment_image_does_not_satisfy_image_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package, images=2)
+            (package / "images" / "comment-only.png").write_bytes(b"png")
+            toutiao_path = package / "toutiao.md"
+            toutiao = toutiao_path.read_text(encoding="utf-8")
+            toutiao += "\n\n<!-- ![注释内伪图片](images/comment-only.png) -->\n"
+            toutiao_path.write_text(toutiao, encoding="utf-8")
+
+            result = self.run_validator(package)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("3—5", result.stdout)
+
+    def test_list_nested_fenced_image_does_not_satisfy_image_count(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package, images=2)
+            (package / "images" / "list-fence-only.png").write_bytes(b"png")
+            toutiao_path = package / "toutiao.md"
+            toutiao = toutiao_path.read_text(encoding="utf-8")
+            toutiao += (
+                "\n\n- ```markdown\n"
+                "  ![列表围栏内伪图片](images/list-fence-only.png)\n"
+                "  ```\n"
+            )
+            toutiao_path.write_text(toutiao, encoding="utf-8")
+
+            result = self.run_validator(package)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("3—5", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
