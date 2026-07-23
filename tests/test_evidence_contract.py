@@ -113,6 +113,13 @@ class EvidenceContractTests(unittest.TestCase):
         self.assert_error(document, "S001 url")
         self.assert_error(document, "S001 publishedAt")
 
+    def test_rejects_date_only_and_timezone_less_timestamps(self) -> None:
+        document = valid_evidence()
+        document["sources"][0]["publishedAt"] = "2026-07-23"  # type: ignore[index]
+        document["timeline"][0]["occurredAt"] = "2026-07-23T08:00:00"  # type: ignore[index]
+        self.assert_error(document, "S001 publishedAt")
+        self.assert_error(document, "timeline[0] occurredAt")
+
     def test_rejects_unknown_fact_reference(self) -> None:
         document = valid_evidence()
         document["timeline"][0]["factIds"] = ["F999"]  # type: ignore[index]

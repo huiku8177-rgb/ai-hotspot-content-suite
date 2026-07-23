@@ -1,10 +1,14 @@
 {
   "_templateInstructions": {
+    "topic": "Replace title, angle, scores, and selectionReason with the selected publishable topic.",
+    "collection": "Replace collection timestamps, candidate counts, and deduplication with the actual research run metadata.",
     "sources": "Replace every placeholder source with a real, independently retrievable source; example.invalid is intentionally rejected.",
+    "timeline": "Replace event examples with offset-bearing timestamps and factIds that reference retained facts.",
     "facts": "Replace each placeholder fact and connect it to one primary source plus two independent corroborating sources.",
     "quotes": "Replace or remove quote examples; each retained quote must cite its sourceId.",
     "inferences": "Replace or remove inference examples; every retained inference must cite supporting factIds.",
     "uncertainties": "Replace or remove uncertainty examples and resolve any high-risk uncertainty before publishing.",
+    "platformBriefs": "Replace each platform brief with its readerTask, promise, and direction for WeChat, Toutiao, and Xiaohongshu.",
     "action": "Remove or replace all template placeholders before validating production evidence."
   },
   "schemaVersion": 1,
