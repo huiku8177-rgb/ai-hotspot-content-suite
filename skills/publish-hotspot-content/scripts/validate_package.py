@@ -7,7 +7,7 @@ import argparse
 import json
 import re
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from evidence_contract import load_evidence, validate_evidence
 from render_research import render_research
@@ -24,6 +24,36 @@ PLACEHOLDERS = ("最终标题", "待填写", "<topic", "<title", "TODO", "{{")
 EVIDENCE_COMMENT = re.compile(r"<!--\s*evidence\s*:\s*(.*?)\s*-->", re.DOTALL)
 
 
+def mask_fenced_code_blocks(markdown: str) -> str:
+    """Blank fenced blocks while preserving offsets and line endings."""
+    masked_lines: list[str] = []
+    fence_character: str | None = None
+    fence_length = 0
+    for line in markdown.splitlines(keepends=True):
+        mask_line = fence_character is not None
+        if fence_character is None:
+            opening = re.match(r"^[ \t]{0,3}(`{3,}|~{3,})", line)
+            if opening:
+                marker = opening.group(1)
+                fence_character = marker[0]
+                fence_length = len(marker)
+                mask_line = True
+        else:
+            closing = re.match(
+                rf"^[ \t]{{0,3}}{re.escape(fence_character)}{{{fence_length},}}[ \t]*(?:\r?\n)?$",
+                line,
+            )
+            if closing:
+                fence_character = None
+                fence_length = 0
+
+        if mask_line:
+            masked_lines.append(re.sub(r"[^\r\n]", " ", line))
+        else:
+            masked_lines.append(line)
+    return "".join(masked_lines)
+
+
 def visible_length(markdown: str) -> int:
     text = re.sub(r"<!--[\s\S]*?-->", "", markdown)
     text = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", text)
@@ -36,7 +66,8 @@ def visible_length(markdown: str) -> int:
 def validate_toutiao_traces(toutiao: str, evidence: dict[str, object]) -> list[str]:
     """Ensure each Toutiao H2 section carries one traceable evidence comment."""
     errors: list[str] = []
-    headings = list(re.finditer(r"^##\s+\S.*$", toutiao, flags=re.MULTILINE))
+    masked_toutiao = mask_fenced_code_blocks(toutiao)
+    headings = list(re.finditer(r"^##\s+\S.*$", masked_toutiao, flags=re.MULTILINE))
     traces_by_section: list[list[re.Match[str]]] = [[] for _ in headings]
     known_ids = {
         record["id"]
@@ -45,13 +76,17 @@ def validate_toutiao_traces(toutiao: str, evidence: dict[str, object]) -> list[s
         if isinstance(record, dict) and isinstance(record.get("id"), str)
     }
 
-    for trace in EVIDENCE_COMMENT.finditer(toutiao):
+    for trace in EVIDENCE_COMMENT.finditer(masked_toutiao):
         section_index = next(
             (
                 index
                 for index, heading in enumerate(headings)
                 if heading.start() <= trace.start()
-                < (headings[index + 1].start() if index + 1 < len(headings) else len(toutiao))
+                < (
+                    headings[index + 1].start()
+                    if index + 1 < len(headings)
+                    else len(masked_toutiao)
+                )
             ),
             None,
         )
@@ -88,11 +123,17 @@ def validate(package: Path) -> tuple[list[str], list[str]]:
     if errors:
         return errors, warnings
 
-    contents = {
-        name: (package / name).read_text(encoding="utf-8")
-        for name in REQUIRED_FILES
-        if name != "evidence.json"
-    }
+    contents: dict[str, str] = {}
+    for name in REQUIRED_FILES:
+        if name == "evidence.json":
+            continue
+        try:
+            contents[name] = (package / name).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError) as error:
+            errors.append(f"{name} is invalid: {error}")
+    if errors:
+        return errors, warnings
+
     for name, content in contents.items():
         found = next((token for token in PLACEHOLDERS if token in content), None)
         if found:
@@ -112,6 +153,7 @@ def validate(package: Path) -> tuple[list[str], list[str]]:
             errors.extend(validate_toutiao_traces(contents["toutiao.md"], evidence))
 
     toutiao = contents["toutiao.md"]
+    masked_toutiao = mask_fenced_code_blocks(toutiao)
     title = re.search(r"^#\s+(.+)$", toutiao, flags=re.MULTILINE)
     if not title or not title.group(1).strip():
         errors.append("toutiao.md 缺少一级标题")
@@ -122,19 +164,40 @@ def validate(package: Path) -> tuple[list[str], list[str]]:
     elif body_length < 2500 or body_length > 4000:
         warnings.append(f"头条正文可见字符数为 {body_length}，常规目标为 2500—4000")
 
-    heading_count = len(re.findall(r"^##\s+\S", toutiao, flags=re.MULTILINE))
+    heading_count = len(
+        re.findall(r"^##\s+\S", masked_toutiao, flags=re.MULTILINE)
+    )
     if not 4 <= heading_count <= 6:
         errors.append(f"头条正文二级标题为 {heading_count} 个，要求 4—6 个")
 
-    image_refs = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", toutiao)
+    image_refs = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", masked_toutiao)
     if not 3 <= len(image_refs) <= 5:
         errors.append(f"头条正文图片引用为 {len(image_refs)} 张，要求 3—5 张，封面不计入")
     for ref in image_refs:
         clean_ref = ref.strip().split()[0].strip("<>")
-        if re.match(r"^[a-z]+://", clean_ref, flags=re.IGNORECASE):
+        windows_path = PureWindowsPath(clean_ref)
+        posix_path = PurePosixPath(clean_ref)
+        is_nonlocal = (
+            re.match(r"^[a-z]+://", clean_ref, flags=re.IGNORECASE)
+            or windows_path.drive
+            or windows_path.root
+            or posix_path.is_absolute()
+            or ".." in windows_path.parts
+            or ".." in posix_path.parts
+        )
+        if is_nonlocal:
             errors.append(f"头条正文图片必须使用内容包内相对路径：{clean_ref}")
-        elif not (package / clean_ref).is_file():
-            errors.append(f"头条正文图片不存在：{clean_ref}")
+            continue
+
+        package_root = package.resolve()
+        image_path = (package / clean_ref).resolve()
+        try:
+            image_path.relative_to(package_root)
+        except ValueError:
+            errors.append(f"头条正文图片必须使用内容包内相对路径：{clean_ref}")
+        else:
+            if not image_path.is_file():
+                errors.append(f"头条正文图片不存在：{clean_ref}")
 
     wechat_length = visible_length(contents["wechat.md"])
     if wechat_length > 0:

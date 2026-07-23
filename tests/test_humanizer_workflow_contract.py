@@ -19,6 +19,25 @@ def git_blob_sha(content: bytes) -> str:
 
 
 class HumanizerWorkflowContractTests(unittest.TestCase):
+    def test_creates_validated_evidence_before_rendering_research(self) -> None:
+        workflow = read_or_empty(PUBLISH_SKILL / "SKILL.md")
+        output_contract = read_or_empty(
+            PUBLISH_SKILL / "references" / "output-contract.md"
+        )
+        required_steps = (
+            "先创建并验证规范 `evidence.json`",
+            "再从该账本渲染 `research.md`",
+        )
+
+        for document in (workflow, output_contract):
+            with self.subTest(document=document[:20]):
+                for step in required_steps:
+                    self.assertIn(step, document)
+                offsets = [document.index(step) for step in required_steps]
+                self.assertEqual(offsets, sorted(offsets))
+                self.assertNotIn("`research.md` 是唯一事实底稿", document)
+                self.assertNotIn("固化唯一事实底稿", document)
+
     def test_routes_only_toutiao_between_native_drafting_and_images(self) -> None:
         workflow = read_or_empty(PUBLISH_SKILL / "SKILL.md")
 

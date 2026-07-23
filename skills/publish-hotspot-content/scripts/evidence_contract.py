@@ -111,8 +111,8 @@ def validate_evidence(document: object) -> tuple[list[str], list[str]]:
             errors.append(f"evidence.json \u7f3a\u5c11\u9876\u5c42\u5b57\u6bb5 {key}")
     if errors:
         return errors, warnings
-    if not _is_integer(document["schemaVersion"]):
-        errors.append("schemaVersion \u5fc5\u987b\u662f\u6574\u6570")
+    if not _is_integer(document["schemaVersion"]) or document["schemaVersion"] != 1:
+        errors.append("schemaVersion \u5fc5\u987b\u662f\u6574\u6570 1")
     for key in ("topic", "collection", "platformBriefs"):
         if not isinstance(document[key], dict):
             errors.append(f"{key} \u5fc5\u987b\u662f\u5bf9\u8c61")
@@ -169,20 +169,24 @@ def validate_evidence(document: object) -> tuple[list[str], list[str]]:
             errors.append(f"{identifier} primarySourceId \u5fc5\u987b\u5f15\u7528\u5df2\u77e5 source")
         elif sources[primary].get("kind") != "primary":
             errors.append(f"{identifier} primarySourceId \u5fc5\u987b\u5f15\u7528 kind=primary \u7684 source")
-        if not isinstance(corroborating, list) or len(corroborating) < 2:
-            errors.append(f"{identifier} corroboratingSourceIds \u81f3\u5c11\u9700\u8981\u4e24\u4e2a\u6765\u6e90")
+        if not isinstance(corroborating, list):
+            errors.append(f"{identifier} corroboratingSourceIds \u5fc5\u987b\u662f\u6570\u7ec4")
             continue
-        if not all(isinstance(item, str) and item in sources for item in corroborating):
+        references_resolve = all(
+            isinstance(item, str) and item in sources for item in corroborating
+        )
+        if not references_resolve:
             errors.append(f"{identifier} corroboratingSourceIds \u5fc5\u987b\u5f15\u7528\u5df2\u77e5 source")
-            continue
-        source_ids = [primary, *corroborating] if isinstance(primary, str) else list(corroborating)
         if fact.get("importance") == "key":
-            if len(set(source_ids)) != 3:
-                errors.append(f"{identifier} corroboratingSourceIds \u5fc5\u987b\u4e0e primarySourceId \u6784\u6210\u4e09\u4e2a\u4e0d\u540c\u6765\u6e90")
-            elif all(item in sources for item in source_ids):
+            if len(corroborating) < 2:
+                errors.append(f"{identifier} corroboratingSourceIds \u81f3\u5c11\u9700\u8981\u4e24\u4e2a\u6765\u6e90")
+            elif references_resolve and isinstance(primary, str) and primary in sources:
+                source_ids = [primary, *corroborating]
+                if len(set(source_ids)) != len(source_ids):
+                    errors.append(f"{identifier} corroboratingSourceIds \u5fc5\u987b\u5f7c\u6b64\u4e0d\u540c\u4e14\u4e0d\u540c\u4e8e primarySourceId")
                 groups = {str(sources[item].get("independenceGroup")) for item in source_ids}
-                if len(groups) != 3:
-                    errors.append(f"{identifier} independenceGroup \u5fc5\u987b\u6709\u4e09\u4e2a\u72ec\u7acb\u6765\u6e90")
+                if len(groups) != len(source_ids):
+                    errors.append(f"{identifier} independenceGroup \u5fc5\u987b\u5728\u6240\u6709\u5f15\u7528\u6765\u6e90\u95f4\u4e92\u76f8\u72ec\u7acb")
 
     timeline = document["timeline"]
     if not isinstance(timeline, list):
@@ -210,13 +214,17 @@ def validate_evidence(document: object) -> tuple[list[str], list[str]]:
         _require(inference, identifier, ("claim", "factIds"), errors)
         _strings(inference, identifier, ("claim",), errors)
         fact_ids = inference.get("factIds")
-        if not isinstance(fact_ids, list) or not all(isinstance(item, str) and item in facts for item in fact_ids):
+        if (
+            not isinstance(fact_ids, list)
+            or not fact_ids
+            or not all(isinstance(item, str) and item in facts for item in fact_ids)
+        ):
             errors.append(f"{identifier} factIds \u5fc5\u987b\u5f15\u7528\u5df2\u77e5 fact")
     for identifier, uncertainty in indexes["uncertainties"].items():
         _require(uncertainty, identifier, ("description", "risk", "status"), errors)
         _strings(uncertainty, identifier, ("description", "risk", "status"), errors)
         _choice(uncertainty, identifier, "risk", {"low", "medium", "high"}, errors)
         _choice(uncertainty, identifier, "status", {"open", "resolved", "unresolved"}, errors)
-        if uncertainty.get("risk") == "high" and uncertainty.get("status") == "unresolved":
-            errors.append(f"{identifier} status \u9ad8\u98ce\u9669\u4e0d\u786e\u5b9a\u6027\u4e0d\u5f97 unresolved")
+        if uncertainty.get("risk") == "high" and uncertainty.get("status") != "resolved":
+            errors.append(f"{identifier} status \u9ad8\u98ce\u9669\u4e0d\u786e\u5b9a\u6027\u5fc5\u987b resolved")
     return errors, warnings

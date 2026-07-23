@@ -15,7 +15,7 @@ INTERNAL_SOURCE_SECTION = re.compile(
 )
 INTERNAL_SOURCE_MARKER = re.compile(r"<!--\s*internal-sources:(start|end)\s*-->")
 HTML_COMMENT = re.compile(r"<!--[\s\S]*?-->")
-INTERNAL_ID = re.compile(r"\b[FSQIU]\d{3}\b")
+INTERNAL_ID = re.compile(r"[FSQIU]\d{3}")
 INTERNAL_SECTION_HEADING = re.compile(
     r"^#{1,6}\s+(原始信源清单|证据账本|研究底稿)\s*$", re.MULTILINE
 )

@@ -46,6 +46,18 @@ def make_package(
     (root / "publish-status.md").write_text("# 发布状态\n\nnot_requested", encoding="utf-8")
 
 
+def replace_first_image_reference(package: Path, replacement: str) -> None:
+    toutiao_path = package / "toutiao.md"
+    toutiao = toutiao_path.read_text(encoding="utf-8")
+    toutiao = re.sub(
+        r"!\[说明图1\]\([^)]+\)",
+        lambda _: f"![说明图1]({replacement})",
+        toutiao,
+        count=1,
+    )
+    toutiao_path.write_text(toutiao, encoding="utf-8")
+
+
 class PackageValidationTests(unittest.TestCase):
     def run_validator(self, package: Path) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
@@ -78,6 +90,59 @@ class PackageValidationTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("3—5", result.stdout)
 
+    def test_rejects_parent_traversal_image_reference(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            temporary = Path(tmp)
+            package = temporary / "package"
+            package.mkdir()
+            make_package(package)
+            (temporary / "outside.png").write_bytes(b"png")
+            replace_first_image_reference(package, "../outside.png")
+
+            result = self.run_validator(package)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("内容包内相对路径", result.stdout)
+
+    def test_rejects_absolute_drive_and_unc_image_references(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            temporary = Path(tmp)
+            outside = temporary / "outside.png"
+            outside.write_bytes(b"png")
+            references = (outside.resolve().as_posix(), r"\\server\share\outside.png")
+
+            for reference in references:
+                with self.subTest(reference=reference):
+                    package = temporary / f"package-{len(reference)}"
+                    package.mkdir()
+                    make_package(package)
+                    replace_first_image_reference(package, reference)
+
+                    result = self.run_validator(package)
+
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("内容包内相对路径", result.stdout)
+
+    def test_rejects_symlink_image_escape(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            temporary = Path(tmp)
+            package = temporary / "package"
+            package.mkdir()
+            make_package(package)
+            outside = temporary / "outside.png"
+            outside.write_bytes(b"png")
+            link = package / "images" / "escape.png"
+            try:
+                link.symlink_to(outside)
+            except OSError as error:
+                self.skipTest(f"symlinks unavailable: {error}")
+            replace_first_image_reference(package, "images/escape.png")
+
+            result = self.run_validator(package)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("内容包内相对路径", result.stdout)
+
     def test_rejects_wrong_heading_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp)
@@ -105,6 +170,26 @@ class PackageValidationTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("FAIL evidence.json", result.stdout)
             self.assertNotIn("Traceback", result.stdout + result.stderr)
+
+    def test_rejects_invalid_utf8_required_markdown_without_traceback(self) -> None:
+        markdown_files = (
+            "research.md",
+            "wechat.md",
+            "toutiao.md",
+            "xiaohongshu.md",
+            "publish-status.md",
+        )
+        for name in markdown_files:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                package = Path(tmp)
+                make_package(package)
+                (package / name).write_bytes(b"\xff\xfeinvalid")
+
+                result = self.run_validator(package)
+
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(f"FAIL {name}", result.stdout)
+                self.assertNotIn("Traceback", result.stdout + result.stderr)
 
     def test_rejects_unknown_toutiao_evidence_id(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -170,6 +255,29 @@ class PackageValidationTests(unittest.TestCase):
             self.assertEqual(visible_length(toutiao), visible_length(without_comments))
             result = self.run_validator(package)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_fenced_headings_comments_and_images_do_not_satisfy_contracts(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package, headings=3, images=2)
+            fake_image = package / "images" / "fake.png"
+            fake_image.write_bytes(b"png")
+            toutiao_path = package / "toutiao.md"
+            toutiao = toutiao_path.read_text(encoding="utf-8")
+            toutiao += (
+                "\n\n```markdown\n"
+                "## 围栏内伪小节\n\n"
+                "<!-- evidence: F001 -->\n\n"
+                "![围栏内伪图片](images/fake.png)\n"
+                "```\n"
+            )
+            toutiao_path.write_text(toutiao, encoding="utf-8")
+
+            result = self.run_validator(package)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("4—6", result.stdout)
+            self.assertIn("3—5", result.stdout)
 
 
 if __name__ == "__main__":

@@ -90,6 +90,13 @@ class EvidenceContractTests(unittest.TestCase):
         document["schemaVersion"] = True
         self.assert_error(document, "schemaVersion")
 
+    def test_rejects_unsupported_schema_versions(self) -> None:
+        for version in (0, 2, -1):
+            with self.subTest(version=version):
+                document = valid_evidence()
+                document["schemaVersion"] = version
+                self.assert_error(document, "schemaVersion")
+
     def test_rejects_fewer_than_two_corroborating_sources(self) -> None:
         document = valid_evidence()
         document["facts"][0]["corroboratingSourceIds"] = ["S002"]  # type: ignore[index]
@@ -99,6 +106,48 @@ class EvidenceContractTests(unittest.TestCase):
         document = valid_evidence()
         document["sources"][2]["independenceGroup"] = "media-a"  # type: ignore[index]
         self.assert_error(document, "F001 independenceGroup")
+
+    def test_accepts_more_than_two_independent_corroborating_sources(self) -> None:
+        document = valid_evidence()
+        extra_source = copy.deepcopy(document["sources"][2])  # type: ignore[index]
+        extra_source.update(
+            {
+                "id": "S004",
+                "title": "来源4",
+                "publisher": "发布方4",
+                "url": "https://example.com/source-4",
+                "independenceGroup": "media-c",
+                "evidenceExcerpt": "支持事实的最短证据片段4",
+            }
+        )
+        document["sources"].append(extra_source)  # type: ignore[index]
+        document["facts"][0]["corroboratingSourceIds"].append("S004")  # type: ignore[index]
+
+        errors, warnings = validate_evidence(document)
+
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+
+    def test_accepts_supporting_fact_with_zero_or_one_corroborator(self) -> None:
+        for corroborating in ([], ["S002"]):
+            with self.subTest(corroborating=corroborating):
+                document = valid_evidence()
+                document["facts"][0]["importance"] = "supporting"  # type: ignore[index]
+                document["facts"][0]["corroboratingSourceIds"] = corroborating  # type: ignore[index]
+
+                errors, warnings = validate_evidence(document)
+
+                self.assertEqual(errors, [])
+                self.assertEqual(warnings, [])
+
+    def test_rejects_unknown_supporting_fact_corroborator(self) -> None:
+        document = valid_evidence()
+        document["facts"][0]["importance"] = "supporting"  # type: ignore[index]
+        document["facts"][0]["corroboratingSourceIds"] = ["S999"]  # type: ignore[index]
+
+        self.assert_error(
+            document, "F001 corroboratingSourceIds 必须引用已知 source"
+        )
 
     def test_rejects_duplicate_ids(self) -> None:
         document = valid_evidence()
@@ -125,9 +174,22 @@ class EvidenceContractTests(unittest.TestCase):
         document["timeline"][0]["factIds"] = ["F999"]  # type: ignore[index]
         self.assert_error(document, "timeline[0] factIds")
 
+    def test_rejects_inference_without_fact_ids(self) -> None:
+        document = valid_evidence()
+        document["inferences"] = [{"id": "I001", "claim": "基于事实的判断", "factIds": []}]
+
+        self.assert_error(document, "I001 factIds")
+
     def test_rejects_unresolved_high_risk_uncertainty(self) -> None:
         document = valid_evidence()
         document["uncertainties"] = [{"id": "U001", "description": "尚未确认", "risk": "high", "status": "unresolved"}]
+        self.assert_error(document, "U001 status")
+
+    def test_rejects_open_high_risk_uncertainty(self) -> None:
+        document = valid_evidence()
+        document["uncertainties"] = [
+            {"id": "U001", "description": "尚未确认", "risk": "high", "status": "open"}
+        ]
         self.assert_error(document, "U001 status")
 
     def test_warns_when_evidence_excerpt_exceeds_300_characters(self) -> None:

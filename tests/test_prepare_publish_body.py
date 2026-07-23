@@ -55,6 +55,10 @@ class PreparePublishBodyTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"S001"):
             clean_publish_body("# 标题\n\n正文误含 S001。")
 
+    def test_rejects_internal_id_adjacent_to_chinese_characters(self) -> None:
+        with self.assertRaisesRegex(ValueError, r"F001"):
+            clean_publish_body("# 标题\n\n事实F001显示。")
+
     def test_rejects_unmarked_internal_section_headings(self) -> None:
         for heading in ("原始信源清单", "证据账本", "研究底稿"):
             with self.subTest(heading=heading):

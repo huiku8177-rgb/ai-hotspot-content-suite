@@ -19,13 +19,13 @@ outputs/YYYY-MM-DD-<topic-slug>/
 
 ### Evidence traceability
 
-- `evidence.json` is the machine-readable evidence ledger; `research.md` must match its deterministic rendered output.
+- 先创建并验证规范 `evidence.json`，再从该账本渲染 `research.md`；后者必须与确定性渲染结果一致。
 - Every `toutiao.md` H2 section contains exactly one `<!-- evidence: F001,F003,Q002 -->` comment using known fact or quote IDs.
 - Keep evidence comments in the delivered content package for audit, and remove them from platform text when publishing.
 
 要求：
 
-- `research.md` 是唯一事实底稿。
+- `evidence.json` 是规范、机器可读的事实账本；`research.md` 只是从该账本渲染的人类可读报告。
 - 三份稿件都包含一个最终一级标题、可直接发布的正文和正文图片相对路径。
 - 标题候选、封面路径和发布备注放在文首 HTML 注释中；发布适配器必须排除该注释。
 - `toutiao.md` 包含 4—6 个二级标题和 3—5 个正文图片引用，封面不计入。
