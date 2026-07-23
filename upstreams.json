@@ -9,7 +9,7 @@
       "branch": "main",
       "license": "MIT",
       "upstreamCommit": "2b4a645cfdc894156ae347d897723562f719ce95",
-      "localChanges": "Used as the 70% AI-first discovery channel and independently fact-checked before publication."
+      "localChanges": "Used as the 80% AI-first discovery channel and independently fact-checked before publication."
     },
     "khazix-writer": {
       "type": "vendored-modified",
