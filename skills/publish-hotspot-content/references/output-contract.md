@@ -2,6 +2,7 @@
 
 ```text
 outputs/YYYY-MM-DD-<topic-slug>/
+├── evidence.json
 ├── research.md
 ├── wechat.md
 ├── toutiao.md
@@ -15,6 +16,12 @@ outputs/YYYY-MM-DD-<topic-slug>/
     ├── xhs-01-cover.png
     └── xhs-02.png ...
 ```
+
+### Evidence traceability
+
+- `evidence.json` is the machine-readable evidence ledger; `research.md` must match its deterministic rendered output.
+- Every `toutiao.md` H2 section contains exactly one `<!-- evidence: F001,F003,Q002 -->` comment using known fact or quote IDs.
+- Keep evidence comments in the delivered content package for audit, and remove them from platform text when publishing.
 
 要求：
 

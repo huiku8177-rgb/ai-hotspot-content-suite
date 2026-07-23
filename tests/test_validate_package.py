@@ -1,3 +1,5 @@
+import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -7,15 +9,34 @@ from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parents[1]
 VALIDATOR = REPOSITORY / "skills" / "publish-hotspot-content" / "scripts" / "validate_package.py"
+SCRIPTS = VALIDATOR.parent
+sys.path.insert(0, str(SCRIPTS))
+
+from render_research import render_research
+from tests.test_evidence_contract import valid_evidence
+from validate_package import visible_length
 
 
-def make_package(root: Path, *, toutiao_chars: int = 2700, headings: int = 4, images: int = 3) -> None:
+def make_package(
+    root: Path,
+    *,
+    toutiao_chars: int = 2700,
+    headings: int = 4,
+    images: int = 3,
+    include_traces: bool = True,
+) -> None:
     (root / "images").mkdir(parents=True)
-    (root / "research.md").write_text("# 研究底稿\n\n已核验事实。", encoding="utf-8")
+    evidence = valid_evidence()
+    (root / "evidence.json").write_text(
+        json.dumps(evidence, ensure_ascii=False), encoding="utf-8"
+    )
+    (root / "research.md").write_text(render_research(evidence), encoding="utf-8")
     (root / "wechat.md").write_text("# 微信标题\n\n" + "微" * 3600, encoding="utf-8")
     body = ["# 头条标题", "", "开场" + "头" * max(0, toutiao_chars - 20)]
     for index in range(headings):
         body.extend(["", f"## 小节{index + 1}", "", "事实与判断。"])
+        if include_traces:
+            body.extend(["", "<!-- evidence: F001 -->"])
         if index < images:
             image_name = f"toutiao-body-{index + 1:02d}.png"
             body.extend(["", f"![说明图{index + 1}](images/{image_name})"])
@@ -64,6 +85,81 @@ class PackageValidationTests(unittest.TestCase):
             result = self.run_validator(package)
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("4—6", result.stdout)
+
+
+    def test_rejects_missing_evidence_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package)
+            (package / "evidence.json").unlink()
+            result = self.run_validator(package)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("evidence.json", result.stdout)
+
+    def test_rejects_unknown_toutiao_evidence_id(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package)
+            toutiao = (package / "toutiao.md").read_text(encoding="utf-8")
+            (package / "toutiao.md").write_text(
+                toutiao.replace("F001", "F999", 1), encoding="utf-8"
+            )
+            result = self.run_validator(package)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("F999", result.stdout)
+
+    def test_rejects_toutiao_section_without_evidence_trace(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package, include_traces=False)
+            result = self.run_validator(package)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("evidence", result.stdout)
+
+    def test_rejects_evidence_trace_outside_a_toutiao_section(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package)
+            toutiao = (package / "toutiao.md").read_text(encoding="utf-8")
+            (package / "toutiao.md").write_text(
+                toutiao.replace("\n\n", "\n\n<!-- evidence: F001 -->\n\n", 1),
+                encoding="utf-8",
+            )
+            result = self.run_validator(package)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("outside", result.stdout)
+
+    def test_rejects_invalid_evidence_json(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package)
+            evidence = json.loads((package / "evidence.json").read_text(encoding="utf-8"))
+            evidence["facts"][0]["primarySourceId"] = "S999"
+            (package / "evidence.json").write_text(
+                json.dumps(evidence, ensure_ascii=False), encoding="utf-8"
+            )
+            result = self.run_validator(package)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("evidence.json", result.stdout)
+
+    def test_rejects_research_report_that_does_not_match_rendered_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package)
+            (package / "research.md").write_text("manually edited", encoding="utf-8")
+            result = self.run_validator(package)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("research.md", result.stdout)
+
+    def test_accepts_internal_trace_comments_without_counting_them_as_visible_text(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package)
+            toutiao = (package / "toutiao.md").read_text(encoding="utf-8")
+            without_comments = re.sub(r"<!--[\s\S]*?-->", "", toutiao)
+            self.assertEqual(visible_length(toutiao), visible_length(without_comments))
+            result = self.run_validator(package)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
 
 
 if __name__ == "__main__":

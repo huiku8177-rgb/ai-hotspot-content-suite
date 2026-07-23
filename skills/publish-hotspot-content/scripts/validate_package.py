@@ -8,8 +8,11 @@ import re
 import sys
 from pathlib import Path
 
+from evidence_contract import load_evidence, validate_evidence
+from render_research import render_research
 
 REQUIRED_FILES = (
+    "evidence.json",
     "research.md",
     "wechat.md",
     "toutiao.md",
@@ -17,6 +20,7 @@ REQUIRED_FILES = (
     "publish-status.md",
 )
 PLACEHOLDERS = ("最终标题", "待填写", "<topic", "<title", "TODO", "{{")
+EVIDENCE_COMMENT = re.compile(r"<!--\s*evidence\s*:\s*(.*?)\s*-->", re.DOTALL)
 
 
 def visible_length(markdown: str) -> int:
@@ -26,6 +30,51 @@ def visible_length(markdown: str) -> int:
     text = re.sub(r"^#{1,6}\s+", "", text, flags=re.MULTILINE)
     text = re.sub(r"[`>*_~|\-]", "", text)
     return len(re.sub(r"\s+", "", text))
+
+
+def validate_toutiao_traces(toutiao: str, evidence: dict[str, object]) -> list[str]:
+    """Ensure each Toutiao H2 section carries one traceable evidence comment."""
+    errors: list[str] = []
+    headings = list(re.finditer(r"^##\s+\S.*$", toutiao, flags=re.MULTILINE))
+    traces_by_section: list[list[re.Match[str]]] = [[] for _ in headings]
+    known_ids = {
+        record["id"]
+        for collection in ("facts", "quotes")
+        for record in evidence[collection]  # type: ignore[index]
+        if isinstance(record, dict) and isinstance(record.get("id"), str)
+    }
+
+    for trace in EVIDENCE_COMMENT.finditer(toutiao):
+        section_index = next(
+            (
+                index
+                for index, heading in enumerate(headings)
+                if heading.start() <= trace.start()
+                < (headings[index + 1].start() if index + 1 < len(headings) else len(toutiao))
+            ),
+            None,
+        )
+        if section_index is None:
+            errors.append("evidence trace is outside a Toutiao H2 section")
+            continue
+        traces_by_section[section_index].append(trace)
+        identifiers = [identifier.strip() for identifier in trace.group(1).split(",")]
+        if not identifiers or any(not identifier for identifier in identifiers):
+            errors.append("Toutiao evidence trace must list at least one ID")
+            continue
+        for identifier in identifiers:
+            if identifier not in known_ids:
+                errors.append(f"Toutiao evidence trace references unknown ID: {identifier}")
+
+    for index, heading in enumerate(headings):
+        trace_count = len(traces_by_section[index])
+        if trace_count == 0:
+            errors.append(f"Toutiao H2 section lacks an evidence trace: {heading.group(0)}")
+        elif trace_count > 1:
+            errors.append(
+                f"Toutiao H2 section has {trace_count} evidence traces; exactly one is required: {heading.group(0)}"
+            )
+    return errors
 
 
 def validate(package: Path) -> tuple[list[str], list[str]]:
@@ -42,9 +91,24 @@ def validate(package: Path) -> tuple[list[str], list[str]]:
         name: (package / name).read_text(encoding="utf-8") for name in REQUIRED_FILES
     }
     for name, content in contents.items():
+        if name == "evidence.json":
+            continue
         found = next((token for token in PLACEHOLDERS if token in content), None)
         if found:
             errors.append(f"{name} 仍含占位内容：{found}")
+
+    try:
+        evidence = load_evidence(package / "evidence.json")
+    except (OSError, ValueError) as error:
+        errors.append(f"evidence.json is invalid: {error}")
+    else:
+        evidence_errors, evidence_warnings = validate_evidence(evidence)
+        errors.extend(f"evidence.json is invalid: {error}" for error in evidence_errors)
+        warnings.extend(f"evidence.json: {warning}" for warning in evidence_warnings)
+        if not evidence_errors:
+            if contents["research.md"] != render_research(evidence):
+                errors.append("research.md does not match rendered evidence.json")
+            errors.extend(validate_toutiao_traces(contents["toutiao.md"], evidence))
 
     toutiao = contents["toutiao.md"]
     title = re.search(r"^#\s+(.+)$", toutiao, flags=re.MULTILINE)
