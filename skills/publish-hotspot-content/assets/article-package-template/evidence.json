@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "topic": {"title": "待替换选题", "angle": "待替换角度", "baseScore": 0, "aiPriorityScore": 0, "selectionReason": "待补充选择原因"},
+  "collection": {"startedAt": "2026-07-23T07:00:00+08:00", "cutoffAt": "2026-07-23T09:00:00+08:00", "aihotCandidates": 0, "generalCandidates": 0, "deduplication": "待说明去重规则"},
+  "sources": [{"id": "S001", "title": "示例来源", "publisher": "待替换发布方", "url": "https://example.invalid/source", "publishedAt": "2026-07-23T08:00:00+08:00", "retrievedAt": "2026-07-23T09:00:00+08:00", "kind": "primary", "independenceGroup": "待替换来源组", "evidenceExcerpt": "待替换的最短证据片段"}],
+  "timeline": [{"occurredAt": "2026-07-23T08:00:00+08:00", "event": "待替换事件", "factIds": ["F001"]}],
+  "facts": [{"id": "F001", "claim": "待替换事实", "importance": "key", "status": "verified", "primarySourceId": "S001", "corroboratingSourceIds": ["S001", "S001"]}],
+  "quotes": [{"id": "Q001", "text": "待替换引语", "sourceId": "S001"}],
+  "inferences": [{"id": "I001", "claim": "待替换推断", "factIds": ["F001"]}],
+  "uncertainties": [{"id": "U001", "description": "待替换不确定性", "risk": "low", "status": "open"}],
+  "platformBriefs": {"wechat": {"readerTask": "待替换", "promise": "待替换", "direction": "待替换"}, "toutiao": {"readerTask": "待替换", "promise": "待替换", "direction": "待替换"}, "xiaohongshu": {"readerTask": "待替换", "promise": "待替换", "direction": "待替换"}}
+}

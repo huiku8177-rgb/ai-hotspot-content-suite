@@ -1,0 +1,109 @@
+import copy
+import sys
+import unittest
+from pathlib import Path
+
+
+REPOSITORY = Path(__file__).resolve().parents[1]
+SCRIPTS = REPOSITORY / "skills" / "publish-hotspot-content" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+
+from evidence_contract import validate_evidence
+
+
+def valid_evidence() -> dict[str, object]:
+    sources = []
+    for number, group in ((1, "official"), (2, "media-a"), (3, "media-b")):
+        sources.append(
+            {
+                "id": f"S{number:03d}",
+                "title": f"来源{number}",
+                "publisher": f"发布方{number}",
+                "url": f"https://example.com/source-{number}",
+                "publishedAt": "2026-07-23T08:00:00+08:00",
+                "retrievedAt": "2026-07-23T09:00:00+08:00",
+                "kind": "primary" if number == 1 else "media",
+                "independenceGroup": group,
+                "evidenceExcerpt": f"支持事实的最短证据片段{number}",
+            }
+        )
+    return {
+        "schemaVersion": 1,
+        "topic": {"title": "测试选题", "angle": "测试角度", "baseScore": 24,
+                  "aiPriorityScore": 3, "selectionReason": "信息可核验且具有读者价值"},
+        "collection": {"startedAt": "2026-07-23T07:00:00+08:00",
+                       "cutoffAt": "2026-07-23T09:00:00+08:00",
+                       "aihotCandidates": 8, "generalCandidates": 2,
+                       "deduplication": "按主体、时间和关键动作去重"},
+        "sources": sources,
+        "timeline": [{"occurredAt": "2026-07-23T08:00:00+08:00", "event": "官方发布事件", "factIds": ["F001"]}],
+        "facts": [{"id": "F001", "claim": "官方在指定时间发布事件", "importance": "key",
+                   "status": "verified", "primarySourceId": "S001",
+                   "corroboratingSourceIds": ["S002", "S003"]}],
+        "quotes": [], "inferences": [], "uncertainties": [],
+        "platformBriefs": {
+            "wechat": {"readerTask": "理解背景", "promise": "获得完整解释", "direction": "长文"},
+            "toutiao": {"readerTask": "快速了解", "promise": "获得事实和判断", "direction": "信息流"},
+            "xiaohongshu": {"readerTask": "快速浏览", "promise": "获得一个观点", "direction": "图片卡"},
+        },
+    }
+
+
+class EvidenceContractTests(unittest.TestCase):
+    def assert_error(self, document: object, expected: str) -> None:
+        errors, _ = validate_evidence(document)
+        self.assertTrue(any(expected in error for error in errors), errors)
+
+    def test_accepts_complete_key_fact_coverage(self) -> None:
+        errors, warnings = validate_evidence(valid_evidence())
+        self.assertEqual(errors, [])
+        self.assertEqual(warnings, [])
+
+    def test_rejects_missing_primary_source(self) -> None:
+        document = valid_evidence()
+        document["facts"][0]["primarySourceId"] = "S999"  # type: ignore[index]
+        self.assert_error(document, "F001 primarySourceId")
+
+    def test_rejects_fewer_than_two_corroborating_sources(self) -> None:
+        document = valid_evidence()
+        document["facts"][0]["corroboratingSourceIds"] = ["S002"]  # type: ignore[index]
+        self.assert_error(document, "F001 corroboratingSourceIds")
+
+    def test_rejects_sources_from_same_independence_group(self) -> None:
+        document = valid_evidence()
+        document["sources"][2]["independenceGroup"] = "media-a"  # type: ignore[index]
+        self.assert_error(document, "F001 independenceGroup")
+
+    def test_rejects_duplicate_ids(self) -> None:
+        document = valid_evidence()
+        duplicate = copy.deepcopy(document["sources"][0])  # type: ignore[index]
+        document["sources"].append(duplicate)  # type: ignore[index]
+        self.assert_error(document, "S001 id")
+
+    def test_rejects_invalid_url_or_timestamp(self) -> None:
+        document = valid_evidence()
+        document["sources"][0]["url"] = "ftp://example.com/source-1"  # type: ignore[index]
+        document["sources"][0]["publishedAt"] = "not-a-timestamp"  # type: ignore[index]
+        self.assert_error(document, "S001 url")
+        self.assert_error(document, "S001 publishedAt")
+
+    def test_rejects_unknown_fact_reference(self) -> None:
+        document = valid_evidence()
+        document["timeline"][0]["factIds"] = ["F999"]  # type: ignore[index]
+        self.assert_error(document, "timeline[0] factIds")
+
+    def test_rejects_unresolved_high_risk_uncertainty(self) -> None:
+        document = valid_evidence()
+        document["uncertainties"] = [{"id": "U001", "description": "尚未确认", "risk": "high", "status": "unresolved"}]
+        self.assert_error(document, "U001 status")
+
+    def test_warns_when_evidence_excerpt_exceeds_300_characters(self) -> None:
+        document = valid_evidence()
+        document["sources"][0]["evidenceExcerpt"] = "证" * 301  # type: ignore[index]
+        errors, warnings = validate_evidence(document)
+        self.assertEqual(errors, [])
+        self.assertTrue(any("S001 evidenceExcerpt" in warning for warning in warnings), warnings)
+
+
+if __name__ == "__main__":
+    unittest.main()
