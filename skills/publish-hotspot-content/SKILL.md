@@ -18,7 +18,7 @@ description: Use when the user asks for 全网热点、AI 热点、热点文章�
 ## 路由与必读文件
 
 - “生成、整理、预览、准备发布”属于创作；“发布、发出去、提交到平台”属于发布。
-- 创作时依次读取 [选题规则](references/topic-selection.md)、[研究底稿](references/research-contract.md)、三个平台写作规则、[图像策略](references/image-strategy.md)和[输出契约](references/output-contract.md)。
+- 创作时依次读取 [选题规则](references/topic-selection.md)、[研究底稿](references/research-contract.md)、三个平台写作规则、[头条人味适配](references/toutiao-humanization.md)、[图像策略](references/image-strategy.md)和[输出契约](references/output-contract.md)。
 - 发布时额外读取 [平台交接](references/platform-handoff.md)。
 - 不主动创建定时任务；用户单独要求后才调用产品的自动化能力。
 
@@ -52,13 +52,19 @@ description: Use when the user asks for 全网热点、AI 热点、热点文章�
 - 小红书：应用 [小红书写作](references/xiaohongshu-writing.md)，聚焦一个核心观点，以图片卡承担结构。
 - 三稿必须保持事实、数字和时间线一致，但标题、段落和论证顺序显著不同。
 
-### 5. 生成并嵌入图片
+### 5. 今日头条人味润色与事实复检
+
+- 仅处理结构有效、证据追踪完整的 `toutiao.md`；不得把 `evidence.json`、`research.md`、微信稿或小红书稿交给 Humanizer。
+- **REQUIRED SUB-SKILL:** 按 [头条人味适配](references/toutiao-humanization.md) 使用 `$humanizer` 的 Embedded 模式，只接收最终今日头条 prose。
+- 调用方恢复标题、二级标题、链接、证据追踪注释和其他受保护元数据，逐项对照事实账本复检后重跑内容包验证。
+
+### 6. 生成并嵌入图片
 
 - 按 [图像策略](references/image-strategy.md) 先设计跨平台视觉母题，再分别生成画幅。
 - 使用 `$imagegen` 或当前可用图片工具生成封面与正文图。
 - 在 Markdown 的对应论证位置写入相对路径；“生成了图片”不等于“已插入正文”。
 
-### 6. 验证后交付
+### 7. 验证后交付
 
 - 按 [输出契约](references/output-contract.md) 创建内容包并替换全部占位内容。
 - 运行 `python scripts/validate_package.py <内容包目录>`；存在 `FAIL` 时修复后重跑。
