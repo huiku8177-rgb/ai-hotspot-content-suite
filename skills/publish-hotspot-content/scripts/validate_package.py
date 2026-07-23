@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import sys
 from pathlib import Path
@@ -88,18 +89,18 @@ def validate(package: Path) -> tuple[list[str], list[str]]:
         return errors, warnings
 
     contents = {
-        name: (package / name).read_text(encoding="utf-8") for name in REQUIRED_FILES
+        name: (package / name).read_text(encoding="utf-8")
+        for name in REQUIRED_FILES
+        if name != "evidence.json"
     }
     for name, content in contents.items():
-        if name == "evidence.json":
-            continue
         found = next((token for token in PLACEHOLDERS if token in content), None)
         if found:
             errors.append(f"{name} 仍含占位内容：{found}")
 
     try:
         evidence = load_evidence(package / "evidence.json")
-    except (OSError, ValueError) as error:
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ValueError) as error:
         errors.append(f"evidence.json is invalid: {error}")
     else:
         evidence_errors, evidence_warnings = validate_evidence(evidence)

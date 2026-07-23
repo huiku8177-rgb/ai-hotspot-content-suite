@@ -96,6 +96,16 @@ class PackageValidationTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("evidence.json", result.stdout)
 
+    def test_rejects_invalid_utf8_evidence_json_without_traceback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package)
+            (package / "evidence.json").write_bytes(b"\xff\xfeinvalid")
+            result = self.run_validator(package)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("FAIL evidence.json", result.stdout)
+            self.assertNotIn("Traceback", result.stdout + result.stderr)
+
     def test_rejects_unknown_toutiao_evidence_id(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             package = Path(tmp)
