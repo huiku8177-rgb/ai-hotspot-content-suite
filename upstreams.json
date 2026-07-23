@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "recordedAt": "2026-07-22",
+  "recordedAt": "2026-07-23",
   "skills": {
     "aihot": {
       "type": "vendored-modified",
@@ -28,6 +28,18 @@
     },
     "xiaohongshu-ops": {
       "type": "original"
+    },
+    "humanizer": {
+      "type": "vendored-unmodified",
+      "repository": "https://github.com/blader/humanizer.git",
+      "path": "SKILL.md",
+      "branch": "main",
+      "license": "MIT",
+      "upstreamCommit": "523374dee72d67c7b2b5f858ea0094ffda49c3ac",
+      "version": "2.9.1",
+      "vendoredPath": "skills/humanizer",
+      "upstreamBlob": "0a402758572f7e016130f9554578c7bbb64f58b0",
+      "localChanges": "None; vendored byte-for-byte from the recorded upstream commit."
     }
   }
 }

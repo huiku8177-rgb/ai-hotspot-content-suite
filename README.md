@@ -2,7 +2,7 @@
 
 AI 优先的中文热点研究、微信公众号/今日头条/小红书差异化创作与发布交接 Codex Plugin。
 
-它把“发现热点 → 核验事实 → 三平台改写 → 生成配图 → 内容包校验 → 明确授权后发布”整理为一条可复用工作流。默认 AI HOT 候选占 70%，综合热点占 30%；AI 选题仍须通过独立信源核验。
+它把“发现热点 → 核验事实 → 三平台改写 → 生成配图 → 内容包校验 → 明确授权后发布”整理为一条可复用工作流。默认 AI HOT 候选占 80%，综合热点占 20%；AI 选题仍须通过独立信源核验。
 
 ## 包含的 Skills
 
@@ -11,16 +11,16 @@ AI 优先的中文热点研究、微信公众号/今日头条/小红书差异化
 - `khazix-writer`：卡兹克风格的微信公众号长文写作。
 - `toutiao-ops`：今日头条内容适配、发布交接、移动端校验和评论运营。
 - `xiaohongshu-ops`：小红书内容适配、发布交接和评论运营。
+- `humanizer`：仅用于今日头条的 AI 痕迹复审与人味润色，保留已核验事实和平台结构。
 
 ## 工作流
 
 1. 从 AI HOT 与综合渠道建立候选池。
 2. 先过可核验性与读者价值门槛，再对合格 AI 题加权排序。
-3. 生成唯一事实底稿 `research.md`。
-4. 分别生成 `wechat.md`、`toutiao.md` 和 `xiaohongshu.md`。
-5. 生成并嵌入跨平台封面、正文图和小红书卡片。
-6. 用验证脚本拦截头条短稿、少图、少标题和图片路径缺失。
-7. 只有使用者明确说“发布”后才调用平台能力。
+3. 生成机器可读的唯一事实账本 `evidence.json`，并渲染人类可读研究报告 `research.md`。
+4. 分别生成 `wechat.md`、`toutiao.md` 和 `xiaohongshu.md`；Humanizer 只润色今日头条稿。
+5. 生成并嵌入跨平台封面、正文图和小红书卡片，再用验证脚本拦截头条短稿、少图、少标题和图片路径缺失。
+6. 只有使用者明确说“发布”后才调用平台能力；发布适配器只从 `toutiao.md` 派生干净正文，移除内部事实 ID、HTML 注释和原始链接清单，不上传 `evidence.json` 或 `research.md`。
 
 ## 安装
 
@@ -32,7 +32,7 @@ AI 优先的中文热点研究、微信公众号/今日头条/小红书差异化
 
 ### 方式二：作为通用 Agent Skills
 
-把仓库 `skills/` 下的五个目录复制到当前 Agent 支持的用户级 Skills 目录。例如 Codex 默认使用：
+把仓库 `skills/` 下的六个目录复制到当前 Agent 支持的用户级 Skills 目录。例如 Codex 默认使用：
 
 ```text
 ~/.codex/skills/
@@ -74,7 +74,7 @@ AI 优先的中文热点研究、微信公众号/今日头条/小红书差异化
 
 ## 致谢与来源
 
-`aihot` 与 `khazix-writer` 修改自 [KKKKhazix/khazix-skills](https://github.com/KKKKhazix/khazix-skills)，原作者为数字生命卡兹克，按 MIT 许可证使用与再分发。完整声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+`aihot` 与 `khazix-writer` 修改自 [KKKKhazix/khazix-skills](https://github.com/KKKKhazix/khazix-skills)，原作者为数字生命卡兹克，按 MIT 许可证使用与再分发。`humanizer` 未修改地内置自 [blader/humanizer](https://github.com/blader/humanizer) v2.9.1（Siqi Chen，MIT）。完整声明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 今日头条和小红书运营 Skills 会对接使用者自行安装的平台能力；仓库不包含这些 MCP 的源代码。外部项目链接仅作能力说明，不代表其作者为本仓库背书。
 

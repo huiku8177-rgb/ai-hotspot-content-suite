@@ -1,6 +1,6 @@
 {
   "name": "ai-hotspot-content-suite",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "AI-first Chinese hotspot research, multi-platform writing, image planning, publishing handoff, and comment operations.",
   "author": {
     "name": "NeoZeng",
@@ -9,7 +9,7 @@
   "homepage": "https://github.com/huiku8177-rgb/ai-hotspot-content-suite",
   "repository": "https://github.com/huiku8177-rgb/ai-hotspot-content-suite",
   "license": "MIT",
-  "keywords": ["ai-news", "wechat", "toutiao", "xiaohongshu", "content-publishing"],
+  "keywords": ["ai-news", "wechat", "toutiao", "xiaohongshu", "content-publishing", "humanizer", "fact-checking"],
   "skills": "./skills/",
   "interface": {
     "displayName": "AI Hotspot Content Suite",
