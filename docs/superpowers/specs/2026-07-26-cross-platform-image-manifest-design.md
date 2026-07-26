@@ -6,7 +6,7 @@
 
 **Dependency:** `generic-image-provider-mcp` v1.0.0
 
-**Status:** Approved design, pending implementation plan
+**Status:** Approved design; implementation plan: [Cross-platform Image Manifest](../plans/2026-07-26-cross-platform-image-manifest.md)
 
 ## 1. Purpose
 

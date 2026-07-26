@@ -6,7 +6,7 @@
 
 **Initial platform:** Windows
 
-**Status:** Approved design, pending implementation plan
+**Status:** Approved design; implementation plan: [Generic Image Provider MCP](../plans/2026-07-26-generic-image-provider-mcp.md)
 
 ## 1. Purpose
 
