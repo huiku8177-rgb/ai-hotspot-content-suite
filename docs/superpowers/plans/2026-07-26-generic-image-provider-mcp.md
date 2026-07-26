@@ -18,7 +18,7 @@
 - Output directories must already exist beneath an allowed root; never create caller-selected directories recursively.
 - Reject relative, traversal, UNC, device, cross-drive, and symlink/junction escape paths.
 - Never overwrite an existing output; use a temporary file plus atomic no-replace publication.
-- Accept PNG, JPEG, and WebP bytes from either an HTTPS URL or base64 provider response.
+- Accept only PNG and JPEG bytes from either an HTTPS URL or base64 provider response. v1.0 only PNG/JPEG; WebP intentionally unsupported until trustworthy decoder.
 - Never return a provider URL as the final artifact and never log credentials, authorization headers, base64 payloads, or complete provider responses.
 - Automated tests must use a local mock server and must not consume provider quota.
 
@@ -32,12 +32,12 @@
 | `src/errors.mjs` | Stable public error codes and secret-safe error conversion |
 | `src/config.mjs` | Parse and validate environment configuration once |
 | `src/path-policy.mjs` | Canonical Windows allowlist, containment, reference, and output checks |
-| `src/image-format.mjs` | Detect PNG/JPEG/WebP and decode dimensions from trusted bytes |
+| `src/image-format.mjs` | Fully validate PNG/JPEG bytes, decode dimensions, and explicitly reject WebP |
 | `src/image-io.mjs` | Bounded streaming, hashing, temporary-file cleanup, and no-replace publication |
 | `src/provider-client.mjs` | Provider request mapping and URL/base64 response normalization |
 | `src/tools.mjs` | MCP schemas, capability discovery, and provider-neutral tool handlers |
 | `src/server.mjs` | Newline-delimited JSON-RPC stdio loop only |
-| `test/fixtures.mjs` | Tiny valid PNG/JPEG/WebP byte fixtures |
+| `test/fixtures.mjs` | Tiny valid PNG/JPEG fixtures plus a WebP rejection fixture |
 | `test/*.test.mjs` | Offline unit and integration tests |
 | `scripts/install-windows.ps1` | Safe first-time user installation |
 | `scripts/update-windows.ps1` | Tested side-by-side update with backup |
@@ -340,8 +340,8 @@ export async function createPathPolicy(config) {
       if (path.win32.basename(filename) !== filename || deviceName.test(filename) || filename.includes(":")) {
         throw new McpError("INVALID_ARGUMENT", "filename must be one safe image basename.");
       }
-      if (!/\.(png|jpe?g|webp)$/i.test(filename)) {
-        throw new McpError("INVALID_ARGUMENT", "filename must end in .png, .jpg, .jpeg, or .webp.");
+      if (!/\.(png|jpe?g)$/i.test(filename)) {
+        throw new McpError("INVALID_ARGUMENT", "filename must end in .png, .jpg, or .jpeg.");
       }
       const directory = await allowedRealPath(outputDir);
       const target = path.join(directory, filename);
@@ -413,7 +413,8 @@ git commit -m "feat: enforce image path allowlist"
 
 **Interfaces:**
 
-- Produces: `inspectImage(bytes: Buffer): { mimeType: "image/png" | "image/jpeg" | "image/webp"; width: number; height: number }`
+- Produces: `inspectImage(bytes: Buffer): { mimeType: "image/png" | "image/jpeg"; width: number; height: number }`
+- Throws: stable `UNSUPPORTED_IMAGE` for any `RIFF....WEBP` input; persistence returns the same code for `.webp` targets.
 - Produces: `persistImage({ bytes, targetPath, expectedSize, revalidateTarget }): Promise<ArtifactResult>`
 - `revalidateTarget` is mandatory and must revalidate the resolved output immediately before temporary creation and immediately before no-replace publication.
 - `ArtifactResult`: `{ path: string; mime_type: string; width: number; height: number; bytes: number; sha256: string }`
@@ -425,7 +426,7 @@ git commit -m "feat: enforce image path allowlist"
 
 - [ ] **Step 1: Add deterministic valid image fixtures**
 
-Create `test/fixtures.mjs` exporting `png1x1`, `jpeg1x1`, and `webp1x1` Buffers. Decode each from a fixed base64 literal checked into the test file; assert expected dimensions in the next step.
+Create `test/fixtures.mjs` exporting valid `png1x1` and `jpeg1x1` Buffers plus `webp1x1` solely as an unsupported-input regression fixture. Decode each from a fixed base64 literal checked into the test file.
 
 - [ ] **Step 2: Write failing format and atomic-write tests**
 
@@ -444,13 +445,16 @@ const revalidateTarget = async () => {};
 
 for (const [name, bytes, mimeType] of [
   ["png", png1x1, "image/png"],
-  ["jpeg", jpeg1x1, "image/jpeg"],
-  ["webp", webp1x1, "image/webp"]
+  ["jpeg", jpeg1x1, "image/jpeg"]
 ]) {
   test(`decodes ${name} dimensions`, () => {
     assert.deepEqual(inspectImage(bytes), { mimeType, width: 1, height: 1 });
   });
 }
+
+test("rejects WebP inspection as unsupported in v1.0", () => {
+  assert.throws(() => inspectImage(webp1x1), (error) => error.code === "UNSUPPORTED_IMAGE");
+});
 
 test("publishes bytes without overwriting and returns the hash", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "image-write-"));
@@ -491,9 +495,9 @@ Expected: FAIL with missing `src/image-format.mjs`.
 In `src/image-format.mjs`:
 
 - PNG: require the 8-byte PNG signature, `IHDR` at byte 12, and read big-endian width/height at bytes 16/20.
-- JPEG: require `FF D8`, walk marker segments using their big-endian lengths, and read dimensions only from SOF0/SOF1/SOF2 markers.
-- WebP: require `RIFF....WEBP`; decode `VP8X`, `VP8L`, and `VP8 ` dimension layouts.
-- Reject zero, negative, truncated, over-4096, or unsupported images with `IMAGE_INVALID`.
+- JPEG: require `FF D8`, validate marker segments and entropy data, and read dimensions only from SOF0/SOF1/SOF2 markers. Track the frame components completed by legal SOS segments and reject EOI until every frame component is covered.
+- WebP: do not parse VP8, VP8L, or VP8X with header-only heuristics. Reject every `RIFF....WEBP` input and `.webp` persistence target with stable `UNSUPPORTED_IMAGE`.
+- Reject zero, negative, truncated, over-4096, or structurally invalid PNG/JPEG images with `IMAGE_INVALID`.
 - Require the output extension to agree with the decoded MIME type; `.jpg` and `.jpeg` both map to `image/jpeg`.
 
 ```js
@@ -824,7 +828,7 @@ const schema = (name, required, properties) => ({
 const commonProperties = {
   prompt: { type: "string", minLength: 1, maxLength: 8000 },
   output_dir: { type: "string", minLength: 3 },
-  filename: { type: "string", pattern: "^[^\\\\/:*?\"<>|]+\\.(png|jpe?g|webp)$" },
+  filename: { type: "string", pattern: "^[^\\\\/:*?\"<>|]+\\.(png|jpe?g)$" },
   size: { type: "string", pattern: "^[0-9]{3,4}x[0-9]{3,4}$" },
   quality: { type: "string", enum: ["standard", "high"], default: "standard" }
 };
@@ -851,6 +855,9 @@ const validateToolInput = (name, value) => {
     }
   }
   if (value.prompt.length > 8000) throw new McpError("INVALID_ARGUMENT", "prompt is too long.");
+  if (!/^[^\\/:*?"<>|]+\.(png|jpe?g)$/i.test(value.filename)) {
+    throw new McpError("INVALID_ARGUMENT", "filename must end in .png, .jpg, or .jpeg.");
+  }
   parseSize(value.size);
   if (name === "edit_image" && (!Array.isArray(value.reference_images) || !value.reference_images.length)) {
     throw new McpError("INVALID_ARGUMENT", "reference_images is required.");
@@ -1047,7 +1054,7 @@ README sections:
 ## Threat model
 ```
 
-Document all environment variables, input/result JSON, supported formats, no-overwrite behavior, optional tool discovery, stable error codes, and the rule that a real-provider smoke test requires explicit quota authorization.
+Document all environment variables, input/result JSON, supported formats, no-overwrite behavior, optional tool discovery, stable error codes, and the rule that a real-provider smoke test requires explicit quota authorization. The supported-formats section must say exactly: “v1.0 only PNG/JPEG; WebP intentionally unsupported until trustworthy decoder”.
 
 The `## Threat model` acceptance criteria must state all of the following:
 
