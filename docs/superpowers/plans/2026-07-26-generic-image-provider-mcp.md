@@ -414,7 +414,8 @@ git commit -m "feat: enforce image path allowlist"
 **Interfaces:**
 
 - Produces: `inspectImage(bytes: Buffer): { mimeType: "image/png" | "image/jpeg" | "image/webp"; width: number; height: number }`
-- Produces: `persistImage({ bytes, targetPath, expectedSize }): Promise<ArtifactResult>`
+- Produces: `persistImage({ bytes, targetPath, expectedSize, revalidateTarget }): Promise<ArtifactResult>`
+- `revalidateTarget` is mandatory and must revalidate the resolved output immediately before temporary creation and immediately before no-replace publication.
 - `ArtifactResult`: `{ path: string; mime_type: string; width: number; height: number; bytes: number; sha256: string }`
 - Produces: `createProviderClient(config): { generate(input): Promise<Buffer>; edit(input): Promise<Buffer>; generateHd(input): Promise<Buffer> }`
 - Internal: `requestJson(config, endpoint, payload): Promise<object>`
@@ -439,6 +440,8 @@ import { inspectImage } from "../src/image-format.mjs";
 import { persistImage } from "../src/image-io.mjs";
 import { png1x1, jpeg1x1, webp1x1 } from "./fixtures.mjs";
 
+const revalidateTarget = async () => {};
+
 for (const [name, bytes, mimeType] of [
   ["png", png1x1, "image/png"],
   ["jpeg", jpeg1x1, "image/jpeg"],
@@ -452,11 +455,11 @@ for (const [name, bytes, mimeType] of [
 test("publishes bytes without overwriting and returns the hash", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "image-write-"));
   const targetPath = path.join(root, "result.png");
-  const result = await persistImage({ bytes: png1x1, targetPath, expectedSize: { width: 1, height: 1 } });
+  const result = await persistImage({ bytes: png1x1, targetPath, expectedSize: { width: 1, height: 1 }, revalidateTarget });
   assert.deepEqual(await readFile(targetPath), png1x1);
   assert.match(result.sha256, /^[0-9a-f]{64}$/);
   await assert.rejects(
-    () => persistImage({ bytes: png1x1, targetPath, expectedSize: { width: 1, height: 1 } }),
+    () => persistImage({ bytes: png1x1, targetPath, expectedSize: { width: 1, height: 1 }, revalidateTarget }),
     (error) => error.code === "OUTPUT_EXISTS"
   );
   assert.deepEqual((await readdir(root)).filter((name) => name.includes(".tmp-")), []);
@@ -465,7 +468,12 @@ test("publishes bytes without overwriting and returns the hash", async () => {
 test("removes the temporary file after dimension mismatch", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "image-write-"));
   await assert.rejects(
-    () => persistImage({ bytes: png1x1, targetPath: path.join(root, "bad.png"), expectedSize: { width: 2, height: 2 } }),
+    () => persistImage({
+      bytes: png1x1,
+      targetPath: path.join(root, "bad.png"),
+      expectedSize: { width: 2, height: 2 },
+      revalidateTarget
+    }),
     (error) => error.code === "IMAGE_INVALID"
   );
   assert.deepEqual(await readdir(root), []);
@@ -496,14 +504,19 @@ import path from "node:path";
 import { McpError } from "./errors.mjs";
 import { inspectImage } from "./image-format.mjs";
 
-export async function persistImage({ bytes, targetPath, expectedSize }) {
+export async function persistImage({ bytes, targetPath, expectedSize, revalidateTarget }) {
+  if (typeof revalidateTarget !== "function") {
+    throw new McpError("INVALID_ARGUMENT", "A target revalidation callback is required.");
+  }
   const temporaryPath = path.join(path.dirname(targetPath), `.${path.basename(targetPath)}.tmp-${randomUUID()}`);
   try {
+    await revalidateTarget();
     await writeFile(temporaryPath, bytes, { flag: "wx" });
     const image = inspectImage(bytes);
     if (image.width !== expectedSize.width || image.height !== expectedSize.height) {
       throw new McpError("IMAGE_INVALID", "Returned dimensions do not match the requested size.");
     }
+    await revalidateTarget();
     try {
       await link(temporaryPath, targetPath);
     } catch (error) {
@@ -711,12 +724,16 @@ function makeServiceReturning(result) {
     },
     paths: {
       resolveOutput: async () => String.raw`C:\allowed\result.png`,
+      revalidateOutput: async () => undefined,
       resolveReferences: async () => []
     },
     provider: {
       generate: async () => Buffer.from("provider-bytes")
     },
-    persist: async () => result
+    persist: async ({ revalidateTarget }) => {
+      await revalidateTarget();
+      return result;
+    }
   });
 }
 
@@ -750,6 +767,8 @@ Run: `npm test -- test/tools.test.mjs`
 Expected: FAIL with `ERR_MODULE_NOT_FOUND` for `src/tools.mjs`.
 
 - [ ] **Step 3: Implement exact schemas and orchestration**
+
+Every persistence call must pass `revalidateTarget: () => paths.revalidateOutput(targetPath)`. Omitting this callback or replacing it with a no-op is a release-blocking error.
 
 Each generation schema requires `prompt`, `output_dir`, `filename`, and `size`; `quality` is `standard` or `high`. Validate prompt length 1–8000, basename extension, and dimensions 256–4096 before calling the provider.
 
@@ -853,7 +872,12 @@ export function createToolService({ config, paths, provider, persist = persistIm
         : name === "edit_image"
           ? await provider.edit({ ...input, references })
           : await provider.generateHd(input);
-      const artifact = await persist({ bytes, targetPath, expectedSize: parseSize(input.size) });
+      const artifact = await persist({
+        bytes,
+        targetPath,
+        expectedSize: parseSize(input.size),
+        revalidateTarget: () => paths.revalidateOutput(targetPath)
+      });
       return textResult({
         ...artifact,
         model: modelFor(name, config),
@@ -1024,6 +1048,12 @@ README sections:
 ```
 
 Document all environment variables, input/result JSON, supported formats, no-overwrite behavior, optional tool discovery, stable error codes, and the rule that a real-provider smoke test requires explicit quota authorization.
+
+The `## Threat model` acceptance criteria must state all of the following:
+
+- Output revalidation is mandatory and executes twice: immediately before temporary creation and immediately before the final no-replace link.
+- With Node built-in Windows filesystem APIs, an instruction-level namespace race remains between the final revalidation and the no-replace link only when an attacker already has same-account permission to rewrite the configured output-tree namespace.
+- This residual same-account race is an accepted threat-model limitation; it does not permit omitting either revalidation and does not expand trust to other local users.
 
 - [ ] **Step 6: Run the complete offline suite and inspect coverage**
 
