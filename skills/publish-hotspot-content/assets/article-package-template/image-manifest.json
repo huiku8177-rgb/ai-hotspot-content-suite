@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "topicSlug": "new-topic",
+  "visualTheme": {
+    "style": "editorial technology illustration",
+    "palette": ["#111827", "#2563EB", "#F9FAFB"],
+    "avoid": ["provider logos", "fake interface text", "watermarks"]
+  },
+  "generator": null,
+  "images": [],
+  "exceptions": []
+}

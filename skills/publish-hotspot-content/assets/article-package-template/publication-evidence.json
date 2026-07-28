@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "platforms": {
+    "wechat": {
+      "status": "not_requested",
+      "contentId": null,
+      "publicUrl": null,
+      "publishedAt": null,
+      "declaration": null,
+      "images": []
+    },
+    "toutiao": {
+      "status": "not_requested",
+      "contentId": null,
+      "publicUrl": null,
+      "publishedAt": null,
+      "declaration": "个人观点，仅供参考",
+      "images": []
+    },
+    "xiaohongshu": {
+      "status": "not_requested",
+      "contentId": null,
+      "publicUrl": null,
+      "publishedAt": null,
+      "declaration": null,
+      "images": []
+    }
+  }
+}
