@@ -29,6 +29,19 @@ SOFTWARE."""
 
 
 class UpstreamAttributionTests(unittest.TestCase):
+    def test_records_generic_image_provider_mcp(self) -> None:
+        payload = json.loads(
+            (REPOSITORY / "upstreams.json").read_text(encoding="utf-8")
+        )
+        mcp = payload["tools"]["generic-image-provider-mcp"]
+        self.assertEqual(
+            mcp["repository"],
+            "https://github.com/huiku8177-rgb/generic-image-provider-mcp",
+        )
+        self.assertEqual(mcp["version"], "1.0.3")
+        self.assertRegex(mcp["upstreamCommit"], r"^[0-9a-f]{40}$")
+        self.assertEqual(mcp["license"], "MIT")
+
     def test_humanizer_upstream_record_is_complete(self) -> None:
         upstreams = json.loads((REPOSITORY / "upstreams.json").read_text(encoding="utf-8"))
 
@@ -76,12 +89,12 @@ class UpstreamAttributionTests(unittest.TestCase):
             readme,
         )
 
-    def test_plugin_releases_humanizer_workflow_as_v020(self) -> None:
+    def test_plugin_releases_manifest_workflow_as_v030(self) -> None:
         plugin = json.loads(
             (REPOSITORY / ".codex-plugin" / "plugin.json").read_text(encoding="utf-8")
         )
 
-        self.assertEqual(plugin["version"], "0.2.0")
+        self.assertEqual(plugin["version"], "0.3.0")
         self.assertIn("humanizer", plugin["keywords"])
         self.assertIn("fact-checking", plugin["keywords"])
 

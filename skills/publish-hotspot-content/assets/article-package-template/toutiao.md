@@ -1,6 +1,6 @@
 <!--
 标题候选：事实型 / 冲突型 / 价值型
-封面：images/toutiao-cover.png
+封面路径与元数据以 image-manifest.json 为准。
 发布时排除此注释。
 -->
 
