@@ -13,6 +13,8 @@ from evidence_contract import load_evidence, validate_evidence
 from image_contract import (
     ImageContractError,
     load_manifest,
+    mask_fenced_code_blocks,
+    structural_view,
     validate_artifacts,
     validate_documents,
     validate_platform_rules,
@@ -32,89 +34,6 @@ REQUIRED_FILES = (
 )
 PLACEHOLDERS = ("最终标题", "待填写", "<topic", "<title", "TODO", "{{")
 EVIDENCE_COMMENT = re.compile(r"<!--\s*evidence\s*:\s*(.*?)\s*-->", re.DOTALL)
-FENCE_LINE = re.compile(
-    r"^(?:(?:[ \t]{0,3}>[ \t]?)|"
-    r"(?:[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+))*"
-    r"[ \t]{0,3}(?P<fence>`{3,}|~{3,})(?P<rest>[^\r\n]*)(?:\r?\n)?$"
-)
-
-
-def _blank_preserving_lines(text: str) -> str:
-    return re.sub(r"[^\r\n]", " ", text)
-
-
-def _process_html_comments(
-    line: str, comment_open: bool, *, mask_comments: bool
-) -> tuple[str, bool]:
-    """Track HTML comments, optionally blanking them without changing offsets."""
-    pieces: list[str] = []
-    cursor = 0
-    while cursor < len(line):
-        if comment_open:
-            closing = line.find("-->", cursor)
-            end = len(line) if closing == -1 else closing + 3
-            comment = line[cursor:end]
-            pieces.append(
-                _blank_preserving_lines(comment) if mask_comments else comment
-            )
-            cursor = end
-            if closing == -1:
-                break
-            comment_open = False
-        else:
-            opening = line.find("<!--", cursor)
-            if opening == -1:
-                pieces.append(line[cursor:])
-                break
-            pieces.append(line[cursor:opening])
-            cursor = opening
-            comment_open = True
-    return "".join(pieces), comment_open
-
-
-def _mask_markdown_regions(markdown: str, *, mask_comments: bool) -> str:
-    """Blank fenced blocks and optionally comments while preserving offsets."""
-    masked_lines: list[str] = []
-    fence_character: str | None = None
-    fence_length = 0
-    comment_open = False
-    for line in markdown.splitlines(keepends=True):
-        fence = FENCE_LINE.match(line)
-        if fence_character is not None:
-            masked_lines.append(_blank_preserving_lines(line))
-            marker = fence.group("fence") if fence else ""
-            rest = fence.group("rest") if fence else ""
-            if (
-                marker.startswith(fence_character)
-                and len(marker) >= fence_length
-                and not rest.strip()
-            ):
-                fence_character = None
-                fence_length = 0
-            continue
-
-        if not comment_open and fence:
-            marker = fence.group("fence")
-            fence_character = marker[0]
-            fence_length = len(marker)
-            masked_lines.append(_blank_preserving_lines(line))
-            continue
-
-        processed, comment_open = _process_html_comments(
-            line, comment_open, mask_comments=mask_comments
-        )
-        masked_lines.append(processed)
-    return "".join(masked_lines)
-
-
-def mask_fenced_code_blocks(markdown: str) -> str:
-    """Blank CommonMark fenced blocks while retaining evidence comments."""
-    return _mask_markdown_regions(markdown, mask_comments=False)
-
-
-def structural_view(markdown: str) -> str:
-    """Return one offset-preserving view for structural Markdown scans."""
-    return _mask_markdown_regions(markdown, mask_comments=True)
 
 
 def visible_length(markdown: str) -> int:

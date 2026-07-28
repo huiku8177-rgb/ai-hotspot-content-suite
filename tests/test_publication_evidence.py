@@ -86,6 +86,14 @@ class PublicationEvidenceTests(unittest.TestCase):
             validate_publication_evidence(manifest, evidence, "toutiao"), []
         )
 
+    def test_accepts_published_content_without_a_public_url(self) -> None:
+        manifest = manifest_for()
+        evidence = publication_evidence_for(manifest, "toutiao")
+        evidence["platforms"]["toutiao"]["publicUrl"] = None
+        self.assertEqual(
+            validate_publication_evidence(manifest, evidence, "toutiao"), []
+        )
+
     def test_rejects_reordered_and_unverified_images(self) -> None:
         manifest = manifest_for()
         evidence = publication_evidence_for(manifest, "toutiao")

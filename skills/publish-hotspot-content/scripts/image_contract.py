@@ -334,7 +334,12 @@ def validate_artifacts(package: Path, manifest: dict[str, object]) -> list[str]:
     return errors
 
 
-FENCE_LINE = re.compile(r"^[ \t]{0,3}(?P<fence>`{3,}|~{3,})(?P<rest>[^\r\n]*)(?:\r?\n)?$")
+FENCE_LINE = re.compile(
+    r"^(?:(?:[ \t]{0,3}>[ \t]?)|"
+    r"(?:[ \t]{0,3}(?:[-+*]|\d{1,9}[.)])[ \t]+))*"
+    r"[ \t]{0,3}"
+    r"(?P<fence>`{3,}|~{3,})(?P<rest>[^\r\n]*)(?:\r?\n)?$"
+)
 MARKDOWN_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)")
 
 
@@ -619,8 +624,9 @@ def validate_publication_evidence(
         errors.append(f"{platform}: publication status must be published")
     if not isinstance(record.get("contentId"), str) or not record.get("contentId"):
         errors.append(f"{platform}: published contentId is required")
-    if not _is_sanitized_http_url(record.get("publicUrl")):
-        errors.append(f"{platform}: sanitized publicUrl is required")
+    record_url = record.get("publicUrl")
+    if record_url is not None and not _is_sanitized_http_url(record_url):
+        errors.append(f"{platform}: publicUrl is not sanitized")
     published_at = record.get("publishedAt")
     if not isinstance(published_at, str) or "T" not in published_at:
         errors.append(f"{platform}: publishedAt must be an ISO timestamp")

@@ -36,6 +36,13 @@ class ImageMarkdownTests(unittest.TestCase):
         images = extract_public_images(markdown)
         self.assertEqual([(image.alt, image.path) for image in images], [("real", "images/toutiao/real.png")])
 
+    def test_list_nested_fence_is_not_a_public_image(self):
+        markdown = """- ```markdown
+  ![fake](images/toutiao/fake.png)
+  ```
+"""
+        self.assertEqual(extract_public_images(markdown), [])
+
     def test_validates_anchor_alt_path_and_order(self):
         with tempfile.TemporaryDirectory() as temporary:
             package = Path(temporary)
