@@ -25,8 +25,8 @@ description: Operate a Xiaohongshu account across research, content adaptation, 
 ### 发布
 
 - 只有用户明确说“发布、发出去、提交到小红书”才允许调用发布工具。
-- 读取现有稿件和图片，不在发布阶段擅自重写。
-- 按 [发布流程](references/publishing.md) 校验并提交；记录笔记 ID 和结果。
+- 只接收已验证的稿件和 `image-manifest.json` 中属于小红书的有序图片项；封面项只进入封面槽位，card 项严格保持图片顺序，不在发布阶段擅自重写。
+- 按 [发布流程](references/publishing.md) 校验并提交；把逐张实际序号和验证状态写入 `publication-evidence.json` 后再记录笔记 ID 和完成状态。
 - 结果不明确时先查询自己的笔记或草稿，禁止盲目重复发布。
 
 ### 检查评论
@@ -67,4 +67,5 @@ description: Operate a Xiaohongshu account across research, content adaptation, 
 - 不虚构个人经历、商业承诺、联系方式或后台数据。
 - 同一操作只重试一次；状态不明先查询，避免双发。
 - 参考外部小红书运营项目的流程结构，不复制无明确许可证的代码或文本。
+- 不把 Cookie、Authorization、Token、API Key、私有上传 URL 或其他密钥写入 `publication-evidence.json`。
 

@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/huiku8177-rgb/ai-hotspot-content-suite/blob/main/skills/publish-hotspot-content/references/image-manifest.schema.json",
+  "title": "AI Hotspot Content Image Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schemaVersion", "topicSlug", "visualTheme", "generator", "images", "exceptions"],
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "topicSlug": {"type": "string", "pattern": "^[a-z0-9-]{3,80}$"},
+    "visualTheme": {"$ref": "#/$defs/visualTheme"},
+    "generator": {
+      "oneOf": [
+        {"type": "null"},
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["repository", "version", "commit"],
+          "properties": {
+            "repository": {"const": "https://github.com/huiku8177-rgb/generic-image-provider-mcp"},
+            "version": {"type": "string", "pattern": "^1\\.0\\.[0-9]+$"},
+            "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"}
+          }
+        }
+      ]
+    },
+    "images": {"type": "array", "items": {"$ref": "#/$defs/image"}},
+    "exceptions": {"type": "array", "items": {"$ref": "#/$defs/exception"}}
+  },
+  "$defs": {
+    "visualTheme": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["style", "palette", "avoid"],
+      "properties": {
+        "style": {"type": "string", "minLength": 3, "maxLength": 300},
+        "palette": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "string"}},
+        "avoid": {"type": "array", "maxItems": 20, "items": {"type": "string"}}
+      }
+    },
+    "targetSize": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["width", "height"],
+      "properties": {
+        "width": {"type": "integer", "minimum": 256, "maximum": 4096},
+        "height": {"type": "integer", "minimum": 256, "maximum": 4096}
+      }
+    },
+    "anchor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["sectionId", "afterParagraph", "textSha256"],
+      "properties": {
+        "sectionId": {"type": "string", "pattern": "^[a-z0-9-]{1,80}$"},
+        "afterParagraph": {"type": "integer", "minimum": 1},
+        "textSha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      }
+    },
+    "image": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "platform", "kind", "file", "role", "alt", "prompt", "targetSize", "status"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^(wechat|toutiao|xiaohongshu)-(cover|body|card)-[0-9]{2}$"},
+        "platform": {"enum": ["wechat", "toutiao", "xiaohongshu"]},
+        "kind": {"enum": ["cover", "body", "card"]},
+        "file": {"type": "string"},
+        "anchor": {"$ref": "#/$defs/anchor"},
+        "ordinal": {"type": "integer", "minimum": 1, "maximum": 20},
+        "role": {"type": "string", "minLength": 1, "maxLength": 500},
+        "alt": {"type": "string", "minLength": 1, "maxLength": 300},
+        "prompt": {"type": "string", "minLength": 1, "maxLength": 8000},
+        "targetSize": {"$ref": "#/$defs/targetSize"},
+        "status": {"enum": ["planned", "generated", "embedded", "verified", "published"]},
+        "width": {"type": "integer", "minimum": 1, "maximum": 4096},
+        "height": {"type": "integer", "minimum": 1, "maximum": 4096},
+        "bytes": {"type": "integer", "minimum": 1},
+        "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+      },
+      "allOf": [
+        {"if": {"properties": {"kind": {"const": "body"}}}, "then": {"required": ["anchor"], "not": {"required": ["ordinal"]}}},
+        {"if": {"properties": {"kind": {"const": "card"}}}, "then": {"required": ["ordinal"], "not": {"required": ["anchor"]}}},
+        {"if": {"properties": {"kind": {"const": "cover"}}}, "then": {"not": {"anyOf": [{"required": ["anchor"]}, {"required": ["ordinal"]}]}}}
+      ]
+    },
+    "exception": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "reason", "humanReviewRequired", "approvedBy", "approvedAt"],
+      "properties": {
+        "type": {"const": "toutiao-no-body-images"},
+        "reason": {"type": "string", "minLength": 10, "maxLength": 500},
+        "humanReviewRequired": {"const": true},
+        "approvedBy": {"type": "string"},
+        "approvedAt": {"type": "string"}
+      }
+    }
+  }
+}

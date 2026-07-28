@@ -8,6 +8,7 @@ import re
 import sys
 from pathlib import Path
 
+from image_contract import extract_public_images
 
 INTERNAL_SOURCE_SECTION = re.compile(
     r"<!--\s*internal-sources:start\s*-->.*?<!--\s*internal-sources:end\s*-->",
@@ -39,9 +40,16 @@ def validate_internal_source_markers(markdown: str) -> None:
 
 def clean_publish_body(markdown: str) -> str:
     """Remove package-only metadata while retaining visible public Markdown."""
+    before_images = [(image.alt, image.path) for image in extract_public_images(markdown)]
     validate_internal_source_markers(markdown)
     cleaned = INTERNAL_SOURCE_SECTION.sub("", markdown)
     cleaned = HTML_COMMENT.sub("", cleaned)
+    cleaned = re.sub(
+        r"^(#{1,6}\s+.*?)\s+\{#[a-z0-9-]+\}\s*$",
+        r"\1",
+        cleaned,
+        flags=re.MULTILINE,
+    )
     if "<!--" in cleaned or "-->" in cleaned:
         raise ValueError("publishing body contains malformed HTML comment marker")
     cleaned = re.sub(r"\n{5,}", "\n\n\n", cleaned)
@@ -58,6 +66,9 @@ def clean_publish_body(markdown: str) -> str:
         raise ValueError(
             f"publishing body contains internal identifier: {leaked_identifier.group(0)}"
         )
+    after_images = [(image.alt, image.path) for image in extract_public_images(cleaned)]
+    if before_images != after_images:
+        raise ValueError("publishing body changed manifest-bound image placement")
     return cleaned
 
 

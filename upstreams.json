@@ -1,6 +1,16 @@
 {
   "schemaVersion": 1,
   "recordedAt": "2026-07-23",
+  "tools": {
+    "generic-image-provider-mcp": {
+      "type": "external-runtime",
+      "repository": "https://github.com/huiku8177-rgb/generic-image-provider-mcp",
+      "version": "1.0.3",
+      "upstreamCommit": "e96b4449d5ff340dcd61deac849c7ee4cab72387",
+      "license": "MIT",
+      "purpose": "Safely generate validated local image artifacts; contains no platform writing or publishing logic."
+    }
+  },
   "skills": {
     "aihot": {
       "type": "vendored-modified",

@@ -13,8 +13,50 @@ SCRIPTS = VALIDATOR.parent
 sys.path.insert(0, str(SCRIPTS))
 
 from render_research import render_research
+from image_contract import paragraph_sha256
+from tests.image_package_factory import refresh_artifact, write_png
 from tests.test_evidence_contract import valid_evidence
 from validate_package import visible_length
+
+
+def image_entry(
+    package: Path,
+    *,
+    platform: str,
+    kind: str,
+    number: int,
+    alt: str,
+    anchor: dict[str, object] | None = None,
+    ordinal: int | None = None,
+) -> dict[str, object]:
+    image_id = f"{platform}-{kind}-{number:02d}"
+    relative = f"images/{platform}/{image_id}.png"
+    is_xiaohongshu = platform == "xiaohongshu"
+    write_png(
+        package / relative,
+        3 if is_xiaohongshu else 2,
+        4 if is_xiaohongshu else 1,
+    )
+    entry: dict[str, object] = {
+        "id": image_id,
+        "platform": platform,
+        "kind": kind,
+        "file": relative,
+        "role": f"{platform} {kind}",
+        "alt": alt,
+        "prompt": f"editorial illustration for {platform} {kind}",
+        "targetSize": {
+            "width": 900,
+            "height": 1200 if is_xiaohongshu else 500,
+        },
+        "status": "verified",
+    }
+    if anchor is not None:
+        entry["anchor"] = anchor
+    if ordinal is not None:
+        entry["ordinal"] = ordinal
+    refresh_artifact(entry, package)
+    return entry
 
 
 def make_package(
@@ -31,27 +73,130 @@ def make_package(
         json.dumps(evidence, ensure_ascii=False), encoding="utf-8"
     )
     (root / "research.md").write_text(render_research(evidence), encoding="utf-8")
-    (root / "wechat.md").write_text("# 微信标题\n\n" + "微" * 3600, encoding="utf-8")
+    manifest: dict[str, object] = {
+        "schemaVersion": 1,
+        "topicSlug": "validation-test",
+        "visualTheme": {
+            "style": "editorial technology illustration",
+            "palette": ["#111827", "#2563EB"],
+            "avoid": ["logos", "watermarks"],
+        },
+        "generator": {
+            "repository": "https://github.com/huiku8177-rgb/generic-image-provider-mcp",
+            "version": "1.0.3",
+            "commit": "a" * 40,
+        },
+        "images": [],
+        "exceptions": [],
+    }
+    entries = manifest["images"]
+    assert isinstance(entries, list)
+
+    entries.append(image_entry(
+        root, platform="wechat", kind="cover", number=1, alt="微信封面"
+    ))
+    wechat = ["# 微信标题", "", "微" * 3600]
+    for index in range(2):
+        paragraph = f"微信配图段落{index + 1}"
+        section_id = f"wechat-section-{index + 1}"
+        entry = image_entry(
+            root,
+            platform="wechat",
+            kind="body",
+            number=index + 1,
+            alt=f"微信说明图{index + 1}",
+            anchor={
+                "sectionId": section_id,
+                "afterParagraph": 1,
+                "textSha256": paragraph_sha256(paragraph),
+            },
+        )
+        entries.append(entry)
+        wechat.extend([
+            "",
+            f"## 微信小节{index + 1} {{#{section_id}}}",
+            "",
+            paragraph,
+            "",
+            f"![{entry['alt']}]({entry['file']})",
+        ])
+    (root / "wechat.md").write_text("\n".join(wechat), encoding="utf-8")
+
+    entries.append(image_entry(
+        root, platform="toutiao", kind="cover", number=1, alt="头条封面"
+    ))
     body = ["# 头条标题", "", "开场" + "头" * max(0, toutiao_chars - 20)]
     for index in range(headings):
-        body.extend(["", f"## 小节{index + 1}", "", "事实与判断。"])
+        paragraph = f"事实与判断{index + 1}"
+        section_id = f"toutiao-section-{index + 1}"
+        body.extend(["", f"## 头条小节{index + 1} {{#{section_id}}}", "", paragraph])
         if include_traces:
             body.extend(["", "<!-- evidence: F001 -->"])
         if index < images:
-            image_name = f"toutiao-body-{index + 1:02d}.png"
-            body.extend(["", f"![说明图{index + 1}](images/{image_name})"])
-            (root / "images" / image_name).write_bytes(b"png")
+            entry = image_entry(
+                root,
+                platform="toutiao",
+                kind="body",
+                number=index + 1,
+                alt=f"头条说明图{index + 1}",
+                anchor={
+                    "sectionId": section_id,
+                    "afterParagraph": 1,
+                    "textSha256": paragraph_sha256(paragraph),
+                },
+            )
+            entries.append(entry)
+            body.extend(["", f"![{entry['alt']}]({entry['file']})"])
     (root / "toutiao.md").write_text("\n".join(body), encoding="utf-8")
-    (root / "xiaohongshu.md").write_text("# 小红书标题\n\n正文与图片卡文案。", encoding="utf-8")
-    (root / "publish-status.md").write_text("# 发布状态\n\nnot_requested", encoding="utf-8")
+
+    entries.append(image_entry(
+        root, platform="xiaohongshu", kind="cover", number=1, alt="小红书封面"
+    ))
+    xiaohongshu = ["# 小红书标题", "", "正文与图片卡文案。"]
+    for index in range(4):
+        entry = image_entry(
+            root,
+            platform="xiaohongshu",
+            kind="card",
+            number=index + 1,
+            alt=f"小红书卡片{index + 1}",
+            ordinal=index + 1,
+        )
+        entries.append(entry)
+        xiaohongshu.extend(["", f"![{entry['alt']}]({entry['file']})"])
+    (root / "xiaohongshu.md").write_text("\n".join(xiaohongshu), encoding="utf-8")
+    (root / "image-manifest.json").write_text(
+        json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
+    publication_evidence = {
+        "schemaVersion": 1,
+        "platforms": {
+            platform: {
+                "status": "not_requested",
+                "contentId": None,
+                "publicUrl": None,
+                "publishedAt": None,
+                "declaration": "个人观点，仅供参考" if platform == "toutiao" else None,
+                "images": [],
+            }
+            for platform in ("wechat", "toutiao", "xiaohongshu")
+        },
+    }
+    (root / "publication-evidence.json").write_text(
+        json.dumps(publication_evidence, ensure_ascii=False, indent=2) + "\n",
+        encoding="utf-8",
+    )
+    (root / "publish-status.md").write_text(
+        "# 发布状态\n\nnot_requested", encoding="utf-8"
+    )
 
 
 def replace_first_image_reference(package: Path, replacement: str) -> None:
     toutiao_path = package / "toutiao.md"
     toutiao = toutiao_path.read_text(encoding="utf-8")
     toutiao = re.sub(
-        r"!\[说明图1\]\([^)]+\)",
-        lambda _: f"![说明图1]({replacement})",
+        r"!\[头条说明图1\]\([^)]+\)",
+        lambda _: f"![头条说明图1]({replacement})",
         toutiao,
         count=1,
     )
@@ -88,7 +233,7 @@ class PackageValidationTests(unittest.TestCase):
             make_package(package, images=2)
             result = self.run_validator(package)
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("3—5", result.stdout)
+            self.assertIn("Toutiao requires 3 to 5 body images", result.stdout)
 
     def test_rejects_parent_traversal_image_reference(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -102,7 +247,7 @@ class PackageValidationTests(unittest.TestCase):
             result = self.run_validator(package)
 
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("内容包内相对路径", result.stdout)
+            self.assertIn("undeclared Markdown image", result.stdout)
 
     def test_rejects_absolute_drive_and_unc_image_references(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -121,7 +266,7 @@ class PackageValidationTests(unittest.TestCase):
                     result = self.run_validator(package)
 
                     self.assertNotEqual(result.returncode, 0)
-                    self.assertIn("内容包内相对路径", result.stdout)
+                    self.assertIn("undeclared Markdown image", result.stdout)
 
     def test_rejects_symlink_image_escape(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -141,7 +286,7 @@ class PackageValidationTests(unittest.TestCase):
             result = self.run_validator(package)
 
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("内容包内相对路径", result.stdout)
+            self.assertIn("undeclared Markdown image", result.stdout)
 
     def test_rejects_wrong_heading_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -277,7 +422,7 @@ class PackageValidationTests(unittest.TestCase):
 
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("4—6", result.stdout)
-            self.assertIn("3—5", result.stdout)
+            self.assertIn("Toutiao requires 3 to 5 body images", result.stdout)
 
     def test_rejects_package_with_only_a_fenced_h1(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -310,7 +455,7 @@ class PackageValidationTests(unittest.TestCase):
             result = self.run_validator(package)
 
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("3—5", result.stdout)
+            self.assertIn("Toutiao requires 3 to 5 body images", result.stdout)
 
     def test_list_nested_fenced_image_does_not_satisfy_image_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -329,7 +474,43 @@ class PackageValidationTests(unittest.TestCase):
             result = self.run_validator(package)
 
             self.assertNotEqual(result.returncode, 0)
-            self.assertIn("3—5", result.stdout)
+            self.assertIn("Toutiao requires 3 to 5 body images", result.stdout)
+
+    def test_rejects_missing_image_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package)
+            (package / "image-manifest.json").unlink()
+
+            result = self.run_validator(package)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("image-manifest.json", result.stdout)
+
+    def test_rejects_missing_publication_evidence(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package)
+            (package / "publication-evidence.json").unlink()
+
+            result = self.run_validator(package)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("publication-evidence.json", result.stdout)
+
+    def test_rejects_manifest_markdown_drift(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            package = Path(tmp)
+            make_package(package)
+            replace_first_image_reference(
+                package, "images/toutiao/toutiao-body-02.png"
+            )
+
+            result = self.run_validator(package)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("image contract", result.stdout)
+            self.assertIn("image order mismatch", result.stdout)
 
 
 if __name__ == "__main__":

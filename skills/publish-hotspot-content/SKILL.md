@@ -55,14 +55,19 @@ description: Use when the user asks for 全网热点、AI 热点、热点文章�
 ### 5. 今日头条人味润色与事实复检
 
 - 仅处理结构有效、证据追踪完整的 `toutiao.md`；不得把 `evidence.json`、`research.md`、微信稿或小红书稿交给 Humanizer。
+- Humanizer 永不接收或改写 `image-manifest.json` 的字段、提示词、替代文本、图片路径、锚点、序号、产物元数据或发布证据。
 - **REQUIRED SUB-SKILL:** 按 [头条人味适配](references/toutiao-humanization.md) 使用 `$humanizer` 的 Embedded 模式，只接收最终今日头条 prose。
 - 调用方恢复标题、二级标题、链接、证据追踪注释和其他受保护元数据，逐项对照事实账本复检后重跑内容包验证。
 
-### 6. 生成并嵌入图片
+### 6. 生成并嵌入图片（清单驱动）
 
-- 按 [图像策略](references/image-strategy.md) 先设计跨平台视觉母题，再分别生成画幅。
-- 使用 `$imagegen` 或当前可用图片工具生成封面与正文图。
-- 在 Markdown 的对应论证位置写入相对路径；“生成了图片”不等于“已插入正文”。
+1. 三平台提纲完成后，按 [图像策略](references/image-strategy.md) 确定共享视觉主题。
+2. 在 `image-manifest.json` 写全并验证所有 `planned` 项，包括平台、用途、画幅、提示词、替代文本、正文锚点或卡片序号。
+3. 调用图片工具前检查通用图片 MCP 的 `provider_status.version`；本工作流已验证 v1.0.3，兼容版本限定为 v1.0.x。
+4. 使用独立安装的 [generic-image-provider-mcp](https://github.com/huiku8177-rgb/generic-image-provider-mcp)，只传入允许目录内的绝对 `output_dir`。任一生成硬失败或产物不完整时停止，不进入嵌入或发布。
+5. 检查本地图片格式、尺寸和字节数，把宽高、字节数和 SHA-256 写回清单，按生命周期推进状态。
+6. 正文图按锚点、图片卡按序号写入 Markdown，封面只保留为平台封面槽位；Markdown 只使用内容包内相对路径。
+7. 运行整包校验，确保清单、本地文件、Markdown 顺序和平台规则一致。
 
 ### 7. 验证后交付
 
@@ -73,7 +78,7 @@ description: Use when the user asks for 全网热点、AI 热点、热点文章�
 
 ## 发布流程
 
-用户已明确说“发布、发出去、提交”时，按 [平台交接](references/platform-handoff.md) 执行；不要再索要重复确认。读取现有内容包，不在发布阶段擅自改稿。微信使用可用发布能力，今日头条交给 `$toutiao-ops`，小红书交给 `$xiaohongshu-ops`。今日头条作品声明默认使用“个人观点，仅供参考”，不要仅因 Agent 参与调研、写作或润色而自动选择“引用AI”；平台实时规则明确要求时按规则处理。逐平台记录内容 ID 与状态；状态不明先查询，禁止盲目重发。
+用户已明确说“发布、发出去、提交”且整包发布就绪校验通过时，按 [平台交接](references/platform-handoff.md) 执行；不要再索要重复确认。读取现有内容包，不在发布阶段擅自改稿。微信使用可用发布能力，今日头条交给 `$toutiao-ops`，小红书交给 `$xiaohongshu-ops`。今日头条作品声明默认使用“个人观点，仅供参考”，不要仅因 Agent 参与调研、写作或润色而自动选择“引用AI”；平台实时规则明确要求时按规则处理。逐平台记录内容 ID、图片顺序与验证状态；状态不明先查询，禁止盲目重发。
 
 ## 安全边界
 
