@@ -19,6 +19,22 @@ from prepare_publish_body import clean_publish_body
 
 
 class PreparePublishBodyTests(unittest.TestCase):
+    def test_preserves_manifest_bound_image_and_strips_section_marker(self) -> None:
+        markdown = """# 标题
+
+## 影响 {#impact}
+
+这是锚定段落。
+
+![解释竞争变化](images/toutiao/toutiao-body-01.png)
+
+<!-- evidence: F001 -->
+"""
+        cleaned = clean_publish_body(markdown)
+        self.assertIn("![解释竞争变化](images/toutiao/toutiao-body-01.png)", cleaned)
+        self.assertIn("## 影响", cleaned)
+        self.assertNotIn("{#impact}", cleaned)
+
     def test_removes_internal_metadata_and_preserves_public_markdown(self) -> None:
         markdown = """<!-- title-candidates: 人工智能改变世界 -->
 # 人工智能

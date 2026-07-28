@@ -7,9 +7,17 @@ import argparse
 import json
 import re
 import sys
-from pathlib import Path, PurePosixPath, PureWindowsPath
+from pathlib import Path
 
 from evidence_contract import load_evidence, validate_evidence
+from image_contract import (
+    ImageContractError,
+    load_manifest,
+    validate_artifacts,
+    validate_documents,
+    validate_platform_rules,
+    validate_schema,
+)
 from render_research import render_research
 
 REQUIRED_FILES = (
@@ -19,6 +27,8 @@ REQUIRED_FILES = (
     "toutiao.md",
     "xiaohongshu.md",
     "publish-status.md",
+    "image-manifest.json",
+    "publication-evidence.json",
 )
 PLACEHOLDERS = ("最终标题", "待填写", "<topic", "<title", "TODO", "{{")
 EVIDENCE_COMMENT = re.compile(r"<!--\s*evidence\s*:\s*(.*?)\s*-->", re.DOTALL)
@@ -208,6 +218,19 @@ def validate(package: Path) -> tuple[list[str], list[str]]:
                 errors.append("research.md does not match rendered evidence.json")
             errors.extend(validate_toutiao_traces(contents["toutiao.md"], evidence))
 
+    try:
+        manifest = load_manifest(package / "image-manifest.json")
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError, ImageContractError) as error:
+        errors.append(f"image-manifest.json is invalid: {error}")
+    else:
+        image_errors = [
+            *validate_schema(manifest),
+            *validate_artifacts(package, manifest),
+            *validate_documents(package, manifest),
+            *validate_platform_rules(package, manifest),
+        ]
+        errors.extend(f"image contract: {error}" for error in image_errors)
+
     toutiao = contents["toutiao.md"]
     cleaned_structure = structural_view(toutiao)
     title = re.search(r"^#\s+(.+)$", cleaned_structure, flags=re.MULTILINE)
@@ -225,35 +248,6 @@ def validate(package: Path) -> tuple[list[str], list[str]]:
     )
     if not 4 <= heading_count <= 6:
         errors.append(f"头条正文二级标题为 {heading_count} 个，要求 4—6 个")
-
-    image_refs = re.findall(r"!\[[^\]]*\]\(([^)]+)\)", cleaned_structure)
-    if not 3 <= len(image_refs) <= 5:
-        errors.append(f"头条正文图片引用为 {len(image_refs)} 张，要求 3—5 张，封面不计入")
-    for ref in image_refs:
-        clean_ref = ref.strip().split()[0].strip("<>")
-        windows_path = PureWindowsPath(clean_ref)
-        posix_path = PurePosixPath(clean_ref)
-        is_nonlocal = (
-            re.match(r"^[a-z]+://", clean_ref, flags=re.IGNORECASE)
-            or windows_path.drive
-            or windows_path.root
-            or posix_path.is_absolute()
-            or ".." in windows_path.parts
-            or ".." in posix_path.parts
-        )
-        if is_nonlocal:
-            errors.append(f"头条正文图片必须使用内容包内相对路径：{clean_ref}")
-            continue
-
-        package_root = package.resolve()
-        image_path = (package / clean_ref).resolve()
-        try:
-            image_path.relative_to(package_root)
-        except ValueError:
-            errors.append(f"头条正文图片必须使用内容包内相对路径：{clean_ref}")
-        else:
-            if not image_path.is_file():
-                errors.append(f"头条正文图片不存在：{clean_ref}")
 
     wechat_length = visible_length(contents["wechat.md"])
     if wechat_length > 0:
