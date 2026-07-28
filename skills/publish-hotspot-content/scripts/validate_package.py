@@ -17,6 +17,11 @@ REQUIRED_FILES = (
     "publish-status.md",
 )
 PLACEHOLDERS = ("最终标题", "待填写", "<topic", "<title", "TODO", "{{")
+TOPIC_STRATEGY_MARKER = "话题策略版本：dynamic-5-v1"
+NATIVE_TOPIC_LINE = re.compile(
+    r"^\s*原生话题：([^|\r\n]+)\|([0-9]+)\|([^|\r\n]+)\s*$",
+    re.MULTILINE,
+)
 
 
 def visible_length(markdown: str) -> int:
@@ -26,6 +31,30 @@ def visible_length(markdown: str) -> int:
     text = re.sub(r"^#{1,6}\s+", "", text, flags=re.MULTILINE)
     text = re.sub(r"[`>*_~|\-]", "", text)
     return len(re.sub(r"\s+", "", text))
+
+
+def validate_native_topic_plan(markdown: str) -> list[str]:
+    errors: list[str] = []
+    if TOPIC_STRATEGY_MARKER not in markdown:
+        return ["toutiao.md 缺少动态 5 话题策略标记"]
+
+    topics = [
+        (name.strip(), topic_id.strip(), rationale.strip())
+        for name, topic_id, rationale in NATIVE_TOPIC_LINE.findall(markdown)
+    ]
+    if len(topics) != 5:
+        errors.append(f"头条原生话题为 {len(topics)} 个，要求恰好 5 个")
+        return errors
+
+    names = [name for name, _, _ in topics]
+    topic_ids = [topic_id for _, topic_id, _ in topics]
+    if len(set(names)) != 5:
+        errors.append("头条原生话题名称必须唯一")
+    if len(set(topic_ids)) != 5:
+        errors.append("头条原生话题平台 ID 必须唯一")
+    if any(not rationale for _, _, rationale in topics):
+        errors.append("每个头条原生话题都必须记录平台热度依据")
+    return errors
 
 
 def validate(package: Path) -> tuple[list[str], list[str]]:
@@ -47,6 +76,7 @@ def validate(package: Path) -> tuple[list[str], list[str]]:
             errors.append(f"{name} 仍含占位内容：{found}")
 
     toutiao = contents["toutiao.md"]
+    errors.extend(validate_native_topic_plan(toutiao))
     title = re.search(r"^#\s+(.+)$", toutiao, flags=re.MULTILINE)
     if not title or not title.group(1).strip():
         errors.append("toutiao.md 缺少一级标题")
