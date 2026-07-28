@@ -8,6 +8,7 @@ import struct
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
+from urllib.parse import urlsplit
 
 IMAGE_ID = re.compile(r"^(wechat|toutiao|xiaohongshu)-(cover|body|card)-\d{2}$")
 SHA256 = re.compile(r"^[0-9a-f]{64}$")
@@ -526,3 +527,206 @@ def validate_platform_rules(package: Path, manifest: dict[str, object]) -> list[
         if not isinstance(width, int) or not isinstance(height, int) or width * 4 != height * 3:
             errors.append(f"{entry.get('id')}: Xiaohongshu images must use 3:4")
     return errors
+
+
+PUBLICATION_RECORD_FIELDS = {
+    "status",
+    "contentId",
+    "publicUrl",
+    "publishedAt",
+    "declaration",
+    "images",
+}
+PUBLICATION_IMAGE_FIELDS = {
+    "imageId",
+    "expectedOrdinal",
+    "observedOrdinal",
+    "platformAssetId",
+    "publicUrl",
+    "verified",
+    "diagnostic",
+}
+SECRET_FIELD = re.compile(
+    r"(?:cookie|authorization|token|password|secret|api[_-]?key)",
+    re.IGNORECASE,
+)
+
+
+def load_publication_evidence(path: Path) -> dict[str, object]:
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(payload, dict):
+        raise ImageContractError(
+            "publication-evidence.json must contain one JSON object"
+        )
+    return payload
+
+
+def _find_secret_fields(value: object, prefix: str = "") -> list[str]:
+    found: list[str] = []
+    if isinstance(value, dict):
+        for key, nested in value.items():
+            location = f"{prefix}.{key}" if prefix else str(key)
+            if SECRET_FIELD.search(str(key)):
+                found.append(location)
+            found.extend(_find_secret_fields(nested, location))
+    elif isinstance(value, list):
+        for index, nested in enumerate(value):
+            found.extend(_find_secret_fields(nested, f"{prefix}[{index}]"))
+    return found
+
+
+def _is_sanitized_http_url(value: object) -> bool:
+    if not isinstance(value, str) or not value:
+        return False
+    parsed = urlsplit(value)
+    return (
+        parsed.scheme in {"http", "https"}
+        and bool(parsed.netloc)
+        and parsed.username is None
+        and parsed.password is None
+        and not parsed.query
+        and not parsed.fragment
+    )
+
+
+def validate_publication_evidence(
+    manifest: dict[str, object],
+    evidence: dict[str, object],
+    platform: str,
+) -> list[str]:
+    errors: list[str] = []
+    if platform not in PLATFORMS:
+        return [f"unknown publication platform: {platform}"]
+    if evidence.get("schemaVersion") != 1:
+        errors.append("publication evidence schemaVersion must be 1")
+    secret_fields = _find_secret_fields(evidence)
+    errors.extend(f"secret field is forbidden: {field}" for field in secret_fields)
+    platforms = evidence.get("platforms")
+    if not isinstance(platforms, dict):
+        return errors + ["publication evidence platforms must be an object"]
+    unknown_platforms = set(platforms) - set(PLATFORMS)
+    if unknown_platforms:
+        errors.append(
+            "unknown publication platform key: " + ", ".join(sorted(unknown_platforms))
+        )
+    record = platforms.get(platform)
+    if not isinstance(record, dict):
+        return errors + [f"missing publication platform: {platform}"]
+    if set(record) != PUBLICATION_RECORD_FIELDS:
+        errors.append(f"{platform}: publication record fields are invalid")
+    status = record.get("status")
+    if status != "published":
+        errors.append(f"{platform}: publication status must be published")
+    if not isinstance(record.get("contentId"), str) or not record.get("contentId"):
+        errors.append(f"{platform}: published contentId is required")
+    if not _is_sanitized_http_url(record.get("publicUrl")):
+        errors.append(f"{platform}: sanitized publicUrl is required")
+    published_at = record.get("publishedAt")
+    if not isinstance(published_at, str) or "T" not in published_at:
+        errors.append(f"{platform}: publishedAt must be an ISO timestamp")
+    images = record.get("images")
+    if not isinstance(images, list):
+        return errors + [f"{platform}: publication images must be an array"]
+
+    expected = [
+        image
+        for image in manifest.get("images", [])
+        if isinstance(image, dict) and image.get("platform") == platform
+    ]
+    expected_ids = [str(image.get("id")) for image in expected]
+    evidence_by_id: dict[str, dict[str, object]] = {}
+    for item in images:
+        if not isinstance(item, dict):
+            errors.append(f"{platform}: publication image must be an object")
+            continue
+        if set(item) != PUBLICATION_IMAGE_FIELDS:
+            errors.append(
+                f"{platform}: publication image fields are invalid: "
+                f"{item.get('imageId', '<unknown>')}"
+            )
+        image_id = str(item.get("imageId", ""))
+        if image_id in evidence_by_id:
+            errors.append(f"{platform}: duplicate publication image: {image_id}")
+        evidence_by_id[image_id] = item
+
+    for image_id in expected_ids:
+        if image_id not in evidence_by_id:
+            errors.append(f"{platform}: missing publication image: {image_id}")
+    for image_id in evidence_by_id:
+        if image_id not in expected_ids:
+            errors.append(f"{platform}: unexpected publication image: {image_id}")
+
+    for ordinal, image_id in enumerate(expected_ids, start=1):
+        item = evidence_by_id.get(image_id)
+        if item is None:
+            continue
+        if item.get("expectedOrdinal") != ordinal:
+            errors.append(f"{image_id}: expected ordinal mismatch")
+        if item.get("observedOrdinal") != ordinal:
+            errors.append(f"{image_id}: observed order mismatch")
+        if item.get("verified") is not True:
+            errors.append(f"{image_id}: publication image is not verified")
+        asset_id = item.get("platformAssetId")
+        public_url = item.get("publicUrl")
+        has_asset = isinstance(asset_id, str) and bool(asset_id)
+        has_url = public_url is not None and _is_sanitized_http_url(public_url)
+        if not has_asset and not has_url:
+            errors.append(f"{image_id}: platform asset evidence is required")
+        if public_url is not None and not has_url:
+            errors.append(f"{image_id}: image publicUrl is not sanitized")
+        diagnostic = item.get("diagnostic")
+        if not isinstance(diagnostic, str) or len(diagnostic) > 500:
+            errors.append(f"{image_id}: diagnostic must be at most 500 characters")
+    return errors
+
+
+def _markdown_cell(value: object) -> str:
+    return (
+        ""
+        if value is None
+        else str(value).replace("|", r"\|").replace("\r", " ").replace("\n", " ")
+    )
+
+
+def render_publish_status(evidence: dict[str, object]) -> str:
+    labels = {
+        "wechat": "微信公众号",
+        "toutiao": "今日头条",
+        "xiaohongshu": "小红书",
+    }
+    rows = [
+        "# 发布状态",
+        "",
+        "| 平台 | 状态 | 内容 ID | 公开 URL | 时间 | 图片顺序验证 | 作品声明 | 备注 |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    platforms = evidence.get("platforms", {})
+    for platform, label in labels.items():
+        record = platforms.get(platform, {}) if isinstance(platforms, dict) else {}
+        images = record.get("images", []) if isinstance(record, dict) else []
+        verified = bool(images) and all(
+            isinstance(item, dict)
+            and item.get("verified") is True
+            and item.get("expectedOrdinal") == item.get("observedOrdinal")
+            for item in images
+        )
+        image_status = "图片顺序已验证" if verified else "not_checked"
+        diagnostic = "; ".join(
+            str(item["diagnostic"])
+            for item in images
+            if isinstance(item, dict) and item.get("diagnostic")
+        )
+        values = (
+            label,
+            record.get("status", "not_requested")
+            if isinstance(record, dict)
+            else "not_requested",
+            record.get("contentId") if isinstance(record, dict) else None,
+            record.get("publicUrl") if isinstance(record, dict) else None,
+            record.get("publishedAt") if isinstance(record, dict) else None,
+            image_status,
+            record.get("declaration") if isinstance(record, dict) else None,
+            diagnostic,
+        )
+        rows.append("| " + " | ".join(_markdown_cell(value) for value in values) + " |")
+    return "\n".join(rows) + "\n"

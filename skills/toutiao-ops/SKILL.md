@@ -24,8 +24,8 @@ description: Use when the user asks for 今日头条内容适配、发布、微�
 ### 发布和内容管理
 
 - 只有用户明确说“发布、发出去、提交到今日头条”才允许调用发布工具。
-- 读取已有稿件和图片，不在发布阶段擅自重写。
-- 按 [发布流程](references/publishing.md) 分别处理封面和正文图片，提交后验证移动端图文结果并记录文章 ID。
+- 只接收已验证的稿件和 `image-manifest.json` 中属于今日头条的有序图片项；封面项只进入封面槽位，正文项严格保持图片顺序，不在发布阶段擅自重写。
+- 按 [发布流程](references/publishing.md) 提交并检查发布结果；把逐张实际序号和验证状态写入 `publication-evidence.json` 后再记录文章 ID 和完成状态。
 - 作品声明默认选择“个人观点，仅供参考”；不要仅因 Agent 参与资料整理、写作或润色而自动选择“引用AI”。平台实时规则明确要求时按规则处理。
 - 删除、覆盖或修改已发布内容属于独立的破坏性动作，必须另行获得明确授权。
 
@@ -65,3 +65,4 @@ description: Use when the user asks for 今日头条内容适配、发布、微�
 - 不绕过验证码、平台风控、权限检查或账号限制。
 - 不虚构个人经历、商业承诺、联系方式或后台数据。
 - 同一操作只重试一次；状态不明先查询，避免双发。
+- 不把 Cookie、Authorization、Token、API Key、私有上传 URL 或其他密钥写入 `publication-evidence.json`。
