@@ -4,6 +4,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import struct
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
@@ -53,7 +55,7 @@ def _safe_relative_image_path(value: object, platform: str) -> bool:
         and ".." not in posix.parts
         and len(posix.parts) >= 3
         and posix.parts[:2] == ("images", platform)
-        and posix.suffix.lower() in {".png", ".jpg", ".jpeg"}
+        and posix.suffix.lower() in {".png", ".jpg", ".jpeg", ".webp"}
     )
 
 
@@ -202,3 +204,130 @@ def reset_status(entry: dict[str, object], target: str) -> None:
     for field in ARTIFACT_FIELDS:
         entry.pop(field, None)
     entry["status"] = "planned"
+
+
+@dataclass(frozen=True)
+class ImageArtifact:
+    mime_type: str
+    width: int
+    height: int
+    bytes: int
+    sha256: str
+
+
+def _png_dimensions(data: bytes) -> tuple[int, int] | None:
+    if not data.startswith(b"\x89PNG\r\n\x1a\n") or len(data) < 33:
+        return None
+    if data[12:16] != b"IHDR" or struct.unpack(">I", data[8:12])[0] != 13:
+        raise ImageContractError("invalid PNG header")
+    return struct.unpack(">II", data[16:24])
+
+
+def _jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
+    if not data.startswith(b"\xff\xd8"):
+        return None
+    offset = 2
+    while offset < len(data):
+        while offset < len(data) and data[offset] == 0xFF:
+            offset += 1
+        if offset >= len(data):
+            break
+        marker = data[offset]
+        offset += 1
+        if marker in {0xD8, 0xD9} or 0xD0 <= marker <= 0xD7:
+            continue
+        if offset + 2 > len(data):
+            raise ImageContractError("truncated JPEG segment")
+        length = struct.unpack(">H", data[offset : offset + 2])[0]
+        if length < 2 or offset + length > len(data):
+            raise ImageContractError("truncated JPEG segment")
+        if marker in {0xC0, 0xC1, 0xC2}:
+            if length < 8:
+                raise ImageContractError("invalid JPEG frame")
+            height, width = struct.unpack(">HH", data[offset + 3 : offset + 7])
+            return width, height
+        if marker == 0xDA:
+            break
+        offset += length
+    raise ImageContractError("JPEG dimensions are missing")
+
+
+def _webp_dimensions(data: bytes) -> tuple[int, int] | None:
+    if not (len(data) >= 30 and data[:4] == b"RIFF" and data[8:12] == b"WEBP"):
+        return None
+    declared = struct.unpack("<I", data[4:8])[0] + 8
+    if declared > len(data):
+        raise ImageContractError("truncated WebP file")
+    kind, payload = data[12:16], data[20:]
+    if kind == b"VP8X" and len(payload) >= 10:
+        return int.from_bytes(payload[4:7], "little") + 1, int.from_bytes(payload[7:10], "little") + 1
+    if kind == b"VP8L" and len(payload) >= 5 and payload[0] == 0x2F:
+        bits = int.from_bytes(payload[1:5], "little")
+        return (bits & 0x3FFF) + 1, ((bits >> 14) & 0x3FFF) + 1
+    if kind == b"VP8 " and len(payload) >= 10 and payload[3:6] == b"\x9d\x01\x2a":
+        width, height = struct.unpack("<HH", payload[6:10])
+        return width & 0x3FFF, height & 0x3FFF
+    raise ImageContractError("unsupported WebP frame")
+
+
+def inspect_image(path: Path) -> ImageArtifact:
+    data = path.read_bytes()
+    dimensions = _png_dimensions(data)
+    mime_type = "image/png"
+    if dimensions is None:
+        dimensions = _jpeg_dimensions(data)
+        mime_type = "image/jpeg"
+    if dimensions is None:
+        dimensions = _webp_dimensions(data)
+        mime_type = "image/webp"
+    if dimensions is None:
+        raise ImageContractError("unsupported image signature")
+    width, height = dimensions
+    if width < 1 or height < 1 or width > 4096 or height > 4096:
+        raise ImageContractError("image dimensions must be from 1 to 4096")
+    return ImageArtifact(
+        mime_type=mime_type,
+        width=width,
+        height=height,
+        bytes=len(data),
+        sha256=hashlib.sha256(data).hexdigest(),
+    )
+
+
+def validate_artifacts(package: Path, manifest: dict[str, object]) -> list[str]:
+    errors: list[str] = []
+    package_root = package.resolve()
+    for entry in manifest.get("images", []):
+        if not isinstance(entry, dict) or entry.get("status") not in STATES[1:]:
+            continue
+        image_id = str(entry.get("id", "unknown image"))
+        relative = entry.get("file")
+        if not isinstance(relative, str):
+            errors.append(f"{image_id}: image path is invalid")
+            continue
+        candidate = package / Path(PurePosixPath(relative))
+        try:
+            resolved = candidate.resolve(strict=True)
+        except FileNotFoundError:
+            errors.append(f"{image_id}: image file is missing")
+            continue
+        try:
+            resolved.relative_to(package_root)
+        except ValueError:
+            errors.append(f"{image_id}: image path escapes package")
+            continue
+        if not resolved.is_file() or candidate.is_symlink():
+            errors.append(f"{image_id}: image must be a regular in-package file")
+            continue
+        try:
+            artifact = inspect_image(resolved)
+        except (OSError, ImageContractError) as error:
+            errors.append(f"{image_id}: {error}")
+            continue
+        if entry.get("bytes") != artifact.bytes:
+            errors.append(f"{image_id}: byte count mismatch")
+        if entry.get("sha256") != artifact.sha256:
+            errors.append(f"{image_id}: sha256 mismatch")
+        if (entry.get("width"), entry.get("height")) != (artifact.width, artifact.height):
+            errors.append(f"{image_id}: dimension mismatch")
+    return errors
