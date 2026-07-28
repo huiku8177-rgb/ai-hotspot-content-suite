@@ -331,3 +331,198 @@ def validate_artifacts(package: Path, manifest: dict[str, object]) -> list[str]:
         if (entry.get("width"), entry.get("height")) != (artifact.width, artifact.height):
             errors.append(f"{image_id}: dimension mismatch")
     return errors
+
+
+FENCE_LINE = re.compile(r"^[ \t]{0,3}(?P<fence>`{3,}|~{3,})(?P<rest>[^\r\n]*)(?:\r?\n)?$")
+MARKDOWN_IMAGE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+[\"'][^\"']*[\"'])?\)")
+
+
+def _blank(text: str) -> str:
+    return re.sub(r"[^\r\n]", " ", text)
+
+
+def _mask_markdown_regions(markdown: str, *, mask_comments: bool) -> str:
+    output: list[str] = []
+    fence_character: str | None = None
+    fence_length = 0
+    comment_open = False
+    for line in markdown.splitlines(keepends=True):
+        fence = FENCE_LINE.match(line)
+        if fence_character is not None:
+            output.append(_blank(line))
+            marker = fence.group("fence") if fence else ""
+            if marker.startswith(fence_character) and len(marker) >= fence_length and not fence.group("rest").strip():
+                fence_character = None
+            continue
+        if not comment_open and fence:
+            fence_character, fence_length = fence.group("fence")[0], len(fence.group("fence"))
+            output.append(_blank(line))
+            continue
+        cursor, pieces = 0, []
+        while cursor < len(line):
+            if comment_open:
+                closing = line.find("-->", cursor)
+                end = len(line) if closing < 0 else closing + 3
+                pieces.append(_blank(line[cursor:end]) if mask_comments else line[cursor:end])
+                cursor = end
+                if closing < 0:
+                    break
+                comment_open = False
+            else:
+                opening = line.find("<!--", cursor)
+                if opening < 0:
+                    pieces.append(line[cursor:])
+                    break
+                pieces.append(line[cursor:opening])
+                cursor, comment_open = opening, True
+        output.append("".join(pieces))
+    return "".join(output)
+
+
+def mask_fenced_code_blocks(markdown: str) -> str:
+    return _mask_markdown_regions(markdown, mask_comments=False)
+
+
+def structural_view(markdown: str) -> str:
+    return _mask_markdown_regions(markdown, mask_comments=True)
+
+
+@dataclass(frozen=True)
+class MarkdownImage:
+    alt: str
+    path: str
+    offset: int
+    section_id: str | None
+    after_paragraph: int | None
+    text_sha256: str | None
+
+
+def extract_public_images(markdown: str) -> list[MarkdownImage]:
+    visible = structural_view(markdown)
+    headings = list(re.finditer(r"^##\s+.*?\{#([a-z0-9-]+)\}\s*$", visible, re.MULTILINE))
+    result: list[MarkdownImage] = []
+    for match in MARKDOWN_IMAGE.finditer(visible):
+        heading = next((item for item in reversed(headings) if item.start() < match.start()), None)
+        section_end = next((item.start() for item in headings if item.start() > match.start()), len(visible))
+        section_id = heading.group(1) if heading and match.start() < section_end else None
+        start = heading.end() if heading else 0
+        prefix = visible[start:match.start()]
+        blocks = [
+            normalize_paragraph(block)
+            for block in re.split(r"\n[ \t]*\n", prefix)
+            if normalize_paragraph(block)
+            and not normalize_paragraph(block).startswith("#")
+            and not MARKDOWN_IMAGE.fullmatch(normalize_paragraph(block))
+        ]
+        result.append(MarkdownImage(
+            alt=match.group(1),
+            path=match.group(2),
+            offset=match.start(),
+            section_id=section_id,
+            after_paragraph=len(blocks) if section_id else None,
+            text_sha256=paragraph_sha256(blocks[-1]) if blocks and section_id else None,
+        ))
+    return result
+
+
+def visible_cjk_count(markdown: str) -> int:
+    visible = structural_view(markdown)
+    visible = MARKDOWN_IMAGE.sub("", visible)
+    visible = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", visible)
+    visible = re.sub(r"^#{1,6}\s+.*$", "", visible, flags=re.MULTILINE)
+    return len(re.findall(r"[\u3400-\u4dbf\u4e00-\u9fff]", visible))
+
+
+def validate_documents(package: Path, manifest: dict[str, object]) -> list[str]:
+    errors: list[str] = []
+    all_images = [entry for entry in manifest.get("images", []) if isinstance(entry, dict)]
+    for platform in PLATFORMS:
+        document = package / f"{platform}.md"
+        try:
+            markdown = document.read_text(encoding="utf-8")
+        except OSError:
+            errors.append(f"{platform}.md is missing")
+            continue
+        found = extract_public_images(markdown)
+        paths = [image.path for image in found]
+        if any(path.startswith(("http://", "https://")) for path in paths):
+            errors.append(f"{platform}: remote image is forbidden")
+        if len(paths) != len(set(paths)):
+            errors.append(f"{platform}: duplicate Markdown image")
+        expected = [
+            entry for entry in all_images
+            if entry.get("platform") == platform and entry.get("kind") != "cover"
+        ]
+        expected_paths = [str(entry.get("file")) for entry in expected]
+        local_found = [image for image in found if not image.path.startswith(("http://", "https://"))]
+        found_paths = [image.path for image in local_found]
+        for path in expected_paths:
+            if path not in found_paths:
+                errors.append(f"{platform}: missing Markdown image: {path}")
+        for path in found_paths:
+            if path not in expected_paths:
+                errors.append(f"{platform}: undeclared Markdown image: {path}")
+        if found_paths != expected_paths:
+            errors.append(f"{platform}: image order mismatch")
+        for entry, image in zip(expected, local_found):
+            if entry.get("alt") != image.alt:
+                errors.append(f"{entry.get('id')}: alt mismatch")
+            if entry.get("kind") == "body":
+                anchor = entry.get("anchor", {})
+                if (
+                    not isinstance(anchor, dict)
+                    or anchor.get("sectionId") != image.section_id
+                    or anchor.get("afterParagraph") != image.after_paragraph
+                    or anchor.get("textSha256") != image.text_sha256
+                ):
+                    errors.append(f"{entry.get('id')}: anchor mismatch")
+            if entry.get("kind") == "card" and entry.get("ordinal") != local_found.index(image) + 1:
+                errors.append(f"{entry.get('id')}: card ordinal mismatch")
+    return errors
+
+
+def toutiao_body_range(cjk_count: int) -> tuple[int, int]:
+    if cjk_count < 1200:
+        return 1, 2
+    if cjk_count < 2500:
+        return 2, 3
+    return 3, 5
+
+
+def validate_platform_rules(package: Path, manifest: dict[str, object]) -> list[str]:
+    errors: list[str] = []
+    images = [entry for entry in manifest.get("images", []) if isinstance(entry, dict)]
+    for platform in PLATFORMS:
+        covers = [entry for entry in images if entry.get("platform") == platform and entry.get("kind") == "cover"]
+        if len(covers) != 1:
+            errors.append(f"{platform} requires exactly one cover")
+    wechat = [entry for entry in images if entry.get("platform") == "wechat" and entry.get("kind") == "body"]
+    if not 2 <= len(wechat) <= 4:
+        errors.append("WeChat requires 2 to 4 body images")
+    try:
+        cjk = visible_cjk_count((package / "toutiao.md").read_text(encoding="utf-8"))
+    except OSError:
+        cjk = 0
+    minimum, maximum = toutiao_body_range(cjk)
+    toutiao = [entry for entry in images if entry.get("platform") == "toutiao" and entry.get("kind") == "body"]
+    approved = any(
+        isinstance(item, dict)
+        and item.get("type") == "toutiao-no-body-images"
+        and item.get("humanReviewRequired") is True
+        and bool(item.get("approvedBy")) and bool(item.get("approvedAt"))
+        for item in manifest.get("exceptions", [])
+    )
+    if not (approved and not toutiao) and not minimum <= len(toutiao) <= maximum:
+        errors.append(f"Toutiao requires {minimum} to {maximum} body images")
+    cards = [entry for entry in images if entry.get("platform") == "xiaohongshu" and entry.get("kind") == "card"]
+    if not 4 <= len(cards) <= 7:
+        errors.append("Xiaohongshu requires 4 to 7 cards")
+    if [entry.get("ordinal") for entry in cards] != list(range(1, len(cards) + 1)):
+        errors.append("Xiaohongshu card ordinals must be contiguous")
+    for entry in [item for item in images if item.get("platform") == "xiaohongshu"]:
+        size = entry.get("targetSize", {})
+        width = entry.get("width", size.get("width") if isinstance(size, dict) else None)
+        height = entry.get("height", size.get("height") if isinstance(size, dict) else None)
+        if not isinstance(width, int) or not isinstance(height, int) or width * 4 != height * 3:
+            errors.append(f"{entry.get('id')}: Xiaohongshu images must use 3:4")
+    return errors
